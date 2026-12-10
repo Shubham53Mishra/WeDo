@@ -10,11 +10,11 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { firebaseAuth, firestore } from '@/lib/firebase';
 import type { ThemeMode, UserProfile } from '@/types';
-import { deleteAllItems, userCollection } from './collections';
-import { deleteFile, uploadImage } from './storage';
+import { deleteAllItems } from './collections';
+import { deleteAllMyImages, deleteImageQuietly, uploadImage, type PickedImage } from './images';
 
 const profileRef = (uid: string) => doc(firestore(), 'users', uid);
 
@@ -25,7 +25,7 @@ export async function signUp(name: string, email: string, password: string) {
     name: name.trim(),
     email: cred.user.email,
     photoURL: null,
-    photoPath: null,
+    photoPublicId: null,
     theme: 'light',
     createdAt: Date.now(),
   });
@@ -46,8 +46,8 @@ export async function ensureProfile(user: User) {
     await setDoc(profileRef(user.uid), {
       name: (user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80),
       email: user.email,
-      photoURL: user.photoURL ?? null,
-      photoPath: null,
+      photoURL: null,
+      photoPublicId: null,
       theme: 'light',
       createdAt: Date.now(),
     });
@@ -69,7 +69,7 @@ export function subscribeProfile(
         name: d.name ?? '',
         email: d.email ?? '',
         photoURL: d.photoURL ?? null,
-        photoPath: d.photoPath ?? null,
+        photoPublicId: d.photoPublicId ?? null,
         theme: (d.theme as ThemeMode) ?? 'light',
         createdAt: d.createdAt ?? 0,
       });
@@ -85,14 +85,26 @@ export async function updateName(user: User, name: string) {
 
 export const updateTheme = (uid: string, theme: ThemeMode) => updateDoc(profileRef(uid), { theme });
 
-export async function updateAvatar(user: User, localUri: string) {
-  const path = `users/${user.uid}/avatar_${Date.now()}.jpg`;
-  const { url } = await uploadImage(localUri, path);
-  const prev = (await getDoc(profileRef(user.uid))).data()?.photoPath as string | undefined;
-  await updateProfile(user, { photoURL: url });
-  await updateDoc(profileRef(user.uid), { photoURL: url, photoPath: path });
-  if (prev && prev !== path) await deleteFile(prev).catch(() => undefined);
+/** Uploads a new profile photo to Cloudinary, saves it, then removes the previous one. */
+export async function updateAvatar(user: User, image: PickedImage, onProgress?: (p: number) => void) {
+  const prev = (await getDoc(profileRef(user.uid))).data()?.photoPublicId as string | undefined;
+  const { url, publicId } = await uploadImage(image, 'avatar', onProgress);
+  try {
+    await updateDoc(profileRef(user.uid), { photoURL: url, photoPublicId: publicId });
+  } catch (e) {
+    deleteImageQuietly(publicId); // don't leave an orphan if saving failed
+    throw e;
+  }
+  await updateProfile(user, { photoURL: url }).catch(() => undefined);
+  if (prev && prev !== publicId) deleteImageQuietly(prev);
   return url;
+}
+
+export async function removeAvatar(user: User) {
+  const prev = (await getDoc(profileRef(user.uid))).data()?.photoPublicId as string | undefined;
+  await updateDoc(profileRef(user.uid), { photoURL: null, photoPublicId: null });
+  await updateProfile(user, { photoURL: null }).catch(() => undefined);
+  deleteImageQuietly(prev);
 }
 
 async function reauthenticate(user: User, currentPassword: string) {
@@ -108,21 +120,11 @@ export async function changePassword(user: User, currentPassword: string, newPas
 export async function deleteAccount(user: User, currentPassword: string) {
   await reauthenticate(user, currentPassword);
   const uid = user.uid;
-  const profile = (await getDoc(profileRef(uid))).data();
+  // Remove every Cloudinary image (avatar, task and note images) while we still have a valid token.
+  await deleteAllMyImages();
   for (const name of ['tasks', 'events', 'goals', 'notes', 'feedback'] as const) {
-    if (name === 'notes') {
-      // Remove note attachments from Storage as well.
-      const notes = await getDocs(userCollection(uid, 'notes'));
-      await Promise.all(
-        notes.docs
-          .map((d) => d.data().imagePath as string | undefined)
-          .filter((p): p is string => !!p)
-          .map((p) => deleteFile(p).catch(() => undefined)),
-      );
-    }
     await deleteAllItems(uid, name);
   }
-  if (profile?.photoPath) await deleteFile(profile.photoPath).catch(() => undefined);
   await deleteDoc(profileRef(uid));
   await deleteUser(user);
 }
@@ -151,13 +153,6 @@ export function authErrorMessage(e: unknown): string {
       return 'Email/Password sign-in is not enabled in your Firebase project.';
     case 'permission-denied':
       return 'Permission denied. Check your Firestore/Storage security rules.';
-    case 'storage/unauthorized':
-      return 'Upload denied. Check your Firebase Storage rules.';
-    case 'storage/unknown':
-    case 'storage/bucket-not-found':
-    case 'storage/project-not-found':
-    case 'storage/no-default-bucket':
-      return "Image uploads aren't available yet: Firebase Storage isn't set up for this project.";
     default:
       return (e as Error)?.message ?? 'Something went wrong. Please try again.';
   }

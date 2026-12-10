@@ -42,8 +42,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow WeDo to access your photos to set a profile picture and attach images to notes.",
-          "cameraPermission": false,
+          "photosPermission": "Allow WeDo to access your photos to set a profile picture and attach images to tasks and notes.",
+          "cameraPermission": "Allow WeDo to use your camera to take a profile picture or photos for tasks and notes.",
           "microphonePermission": false
         }
       ]

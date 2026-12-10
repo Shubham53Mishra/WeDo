@@ -10,7 +10,7 @@ import type {
   Task,
 } from '@/types';
 import { createItem, deleteItem, updateItem } from './collections';
-import { deleteFile } from './storage';
+import { deleteImageQuietly } from './images';
 
 const num = (v: unknown, fallback = 0) => (typeof v === 'number' ? v : fallback);
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
@@ -27,6 +27,8 @@ export const mapTask = (id: string, d: DocumentData): Task => ({
   hasTime: !!d.hasTime,
   completed: !!d.completed,
   completedAt: typeof d.completedAt === 'number' ? d.completedAt : null,
+  imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : null,
+  imagePublicId: typeof d.imagePublicId === 'string' ? d.imagePublicId : null,
   createdAt: num(d.createdAt),
 });
 
@@ -45,7 +47,10 @@ export const tasksApi = {
   update: (uid: string, id: string, input: Partial<TaskInput>) => updateItem(uid, 'tasks', id, input),
   setCompleted: (uid: string, id: string, completed: boolean) =>
     updateItem(uid, 'tasks', id, { completed, completedAt: completed ? Date.now() : null }),
-  remove: (uid: string, id: string) => deleteItem(uid, 'tasks', id),
+  remove: async (uid: string, task: Pick<Task, 'id' | 'imagePublicId'>) => {
+    await deleteItem(uid, 'tasks', task.id);
+    deleteImageQuietly(task.imagePublicId);
+  },
 };
 
 /* --------------------------------- Events --------------------------------- */
@@ -104,12 +109,12 @@ export const mapNote = (id: string, d: DocumentData): Note => ({
   color: str(d.color, 'primary'),
   format: { ...defaultFormat, ...(d.format ?? {}) },
   imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : null,
-  imagePath: typeof d.imagePath === 'string' ? d.imagePath : null,
+  imagePublicId: typeof d.imagePublicId === 'string' ? d.imagePublicId : null,
   createdAt: num(d.createdAt),
   updatedAt: num(d.updatedAt),
 });
 
-export type NoteInput = Pick<Note, 'content' | 'color' | 'format' | 'imageUrl' | 'imagePath'>;
+export type NoteInput = Pick<Note, 'content' | 'color' | 'format' | 'imageUrl' | 'imagePublicId'>;
 
 export const notesApi = {
   create: (uid: string, input: NoteInput) =>
@@ -118,7 +123,7 @@ export const notesApi = {
     updateItem(uid, 'notes', id, { ...input, updatedAt: Date.now() }),
   remove: async (uid: string, note: Note) => {
     await deleteItem(uid, 'notes', note.id);
-    if (note.imagePath) await deleteFile(note.imagePath).catch(() => undefined);
+    deleteImageQuietly(note.imagePublicId);
   },
 };
 

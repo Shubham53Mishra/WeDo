@@ -9,14 +9,27 @@ import { ErrorBanner } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { TextField } from '@/components/ui/TextField';
 import { useUser } from '@/context/AuthContext';
-import { pickImage } from '@/services/storage';
-import { authErrorMessage, changePassword, deleteAccount, updateAvatar, updateName } from '@/services/users';
+import { ImageSourceSheet } from '@/components/ImageSourceSheet';
+import { ProgressBar } from '@/components/charts/ProgressRing';
+import { useTheme } from '@/context/ThemeContext';
+import { pickImage, type ImageSource } from '@/services/images';
+import {
+  authErrorMessage,
+  changePassword,
+  deleteAccount,
+  removeAvatar,
+  updateAvatar,
+  updateName,
+} from '@/services/users';
 
 export default function Settings() {
   const { user, profile } = useUser();
   const [name, setName] = useState(profile?.name ?? user.displayName ?? '');
   const [savingName, setSavingName] = useState(false);
+  const { colors } = useTheme();
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [changing, setChanging] = useState(false);
@@ -61,17 +74,38 @@ export default function Settings() {
             icon="camera"
             loading={uploading}
             style={{ marginLeft: 16, height: 42, flex: 1 }}
-            onPress={() =>
-              run(
-                async () => {
-                  const uri = await pickImage([1, 1]);
-                  if (uri) await updateAvatar(user, uri);
-                },
-                setUploading,
-              )
-            }
+            onPress={() => setPhotoSheet(true)}
           />
         </View>
+        {progress !== null && (
+          <View style={{ marginBottom: 14 }}>
+            <AppText size={12} tone="secondary" style={{ marginBottom: 6 }}>
+              Uploading photo… {Math.round(progress * 100)}%
+            </AppText>
+            <ProgressBar ratio={progress} color={colors.primary} />
+          </View>
+        )}
+        <ImageSourceSheet
+          visible={photoSheet}
+          title="Profile photo"
+          onClose={() => setPhotoSheet(false)}
+          onPick={(source: ImageSource) =>
+            run(
+              async () => {
+                const picked = await pickImage(source, [1, 1]);
+                if (!picked) return;
+                try {
+                  await updateAvatar(user, picked, setProgress);
+                } finally {
+                  setProgress(null);
+                }
+              },
+              setUploading,
+              'Photo updated',
+            )
+          }
+          onRemove={profile?.photoURL ? () => run(() => removeAvatar(user), setUploading, 'Photo removed') : undefined}
+        />
         <TextField label="Name" icon="user" value={name} onChangeText={setName} />
         <TextField label="Email" icon="mail" value={user.email ?? ''} editable={false} />
         <Button

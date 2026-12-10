@@ -6,12 +6,15 @@ rules_version = '2';
 //
 // All data is private to its owner and lives under users/{uid}.
 // Dates are stored as epoch milliseconds (number), set by the client.
+// Images are hosted on Cloudinary (signed uploads via the WeDo image API); only their
+// delivery URL and public_id are stored here. Firebase Storage is not used.
 //
 // Collection: users            Document ID: Firebase Auth uid
 //   - name: string (required, 1-80)
 //   - email: string|null (required, must equal the signed-in user's email when a string)
-//   - photoURL: string|null (required, https URL <= 2048)
-//   - photoPath: string|null (required, Storage path scoped to users/{uid}/, <= 300)
+//   - photoURL: string|null (required, Cloudinary URL of cloud "dedht2hi3", <= 2048)
+//   - photoPublicId: string|null (required, Cloudinary public_id wedo/users/{uid}/avatar/<id>)
+//       photoURL and photoPublicId are either both set or both null.
 //   - theme: 'light'|'dark'|'system' (required)
 //   - createdAt: number (required, immutable, recent on create)
 //
@@ -21,6 +24,8 @@ rules_version = '2';
 //   - category: 'work'|'personal'|'health'|'learning'|'others'
 //   - dueAt: number (>= 0)           - hasTime: bool
 //   - completed: bool                - completedAt: number|null
+//   - imageUrl: string|null (optional, Cloudinary URL)
+//   - imagePublicId: string|null (optional, public_id wedo/users/{uid}/task/<id>; set together with imageUrl)
 //   - createdAt: number (immutable, recent on create)
 //
 // Sub-collection: users/{uid}/events/{eventId}
@@ -39,8 +44,8 @@ rules_version = '2';
 // Sub-collection: users/{uid}/notes/{noteId}
 //   - content: string (0-20000)      - color: string (1-20)
 //   - format: map with only bold/italic/underline/strike (bools)
-//   - imageUrl: string|null (https URL <= 2048)
-//   - imagePath: string|null (Storage path scoped to users/{uid}/, <= 300)
+//   - imageUrl: string|null (Cloudinary URL)
+//   - imagePublicId: string|null (public_id wedo/users/{uid}/note/<id>; set together with imageUrl)
 //   - createdAt: number (immutable, recent on create)
 //   - updatedAt: number (recent on every write)
 //
@@ -82,22 +87,22 @@ service cloud.firestore {
       return v is string && v.size() >= minLen && v.size() <= maxLen;
     }
 
-    function isValidUrl(url) {
-      return url is string && url.size() <= 2048 && url.matches('^https://.*');
+    // Delivery URL of an image in the WeDo Cloudinary cloud.
+    function isCloudinaryUrl(url) {
+      return url is string && url.size() <= 2048 &&
+        url.matches('^https://res[.]cloudinary[.]com/dedht2hi3/image/upload/.*');
     }
 
-    function isNullOrUrl(v) {
-      return v == null || isValidUrl(v);
+    // Cloudinary public_id inside the caller's own folder for the given kind.
+    function isOwnPublicId(id, kind) {
+      return id is string && id.size() <= 200 &&
+        id.matches('^wedo/users/' + request.auth.uid + '/' + kind + '/[A-Za-z0-9-]+$');
     }
 
-    // Storage object path must live inside the caller's own folder.
-    function isScopedPath(path) {
-      return path is string && path.size() <= 300 &&
-        path.matches('^users/' + request.auth.uid + '/.*');
-    }
-
-    function isNullOrScopedPath(v) {
-      return v == null || isScopedPath(v);
+    // An image is either fully absent (both null) or a valid URL + public_id pair.
+    function isValidImagePair(url, id, kind) {
+      return (url == null && id == null) ||
+        (isCloudinaryUrl(url) && isOwnPublicId(id, kind));
     }
 
     function isNonNegative(v) {
@@ -120,20 +125,20 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidProfile(d) {
-      return hasOnlyAllowedFields(['name', 'email', 'photoURL', 'photoPath', 'theme', 'createdAt']) &&
-        hasRequiredFields(['name', 'email', 'photoURL', 'photoPath', 'theme', 'createdAt']) &&
+      return hasOnlyAllowedFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme', 'createdAt']) &&
+        hasRequiredFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme', 'createdAt']) &&
         isStr(d.name, 1, 80) &&
         (d.email == null || (d.email is string && d.email.size() <= 320 &&
                              d.email == request.auth.token.email)) &&
-        isNullOrUrl(d.photoURL) &&
-        isNullOrScopedPath(d.photoPath) &&
+        isValidImagePair(d.photoURL, d.photoPublicId, 'avatar') &&
         d.theme in ['light', 'dark', 'system'] &&
         isNonNegative(d.createdAt);
     }
 
     function isValidTask(d) {
       return hasOnlyAllowedFields(['title', 'description', 'priority', 'category', 'dueAt',
-                                   'hasTime', 'completed', 'completedAt', 'createdAt']) &&
+                                   'hasTime', 'completed', 'completedAt', 'imageUrl',
+                                   'imagePublicId', 'createdAt']) &&
         hasRequiredFields(['title', 'description', 'priority', 'category', 'dueAt',
                            'hasTime', 'completed', 'completedAt', 'createdAt']) &&
         isStr(d.title, 1, 200) &&
@@ -146,6 +151,8 @@ service cloud.firestore {
         // completedAt is set exactly when the task is completed.
         ((d.completed == true && isNonNegative(d.completedAt)) ||
          (d.completed == false && d.completedAt == null)) &&
+        // Image fields are optional (older tasks have none) but must be a valid pair when present.
+        isValidImagePair(d.get('imageUrl', null), d.get('imagePublicId', null), 'task') &&
         isNonNegative(d.createdAt);
     }
 
@@ -179,13 +186,12 @@ service cloud.firestore {
     }
 
     function isValidNote(d) {
-      return hasOnlyAllowedFields(['content', 'color', 'format', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt']) &&
-        hasRequiredFields(['content', 'color', 'format', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt']) &&
+      return hasOnlyAllowedFields(['content', 'color', 'format', 'imageUrl', 'imagePublicId', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(['content', 'color', 'format', 'imageUrl', 'imagePublicId', 'createdAt', 'updatedAt']) &&
         isStr(d.content, 0, 20000) &&
         isStr(d.color, 1, 20) &&
         isValidFormat(d.format) &&
-        isNullOrUrl(d.imageUrl) &&
-        isNullOrScopedPath(d.imagePath) &&
+        isValidImagePair(d.imageUrl, d.imagePublicId, 'note') &&
         isNonNegative(d.createdAt) &&
         isRecentMillis(d.updatedAt);
     }

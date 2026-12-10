@@ -15,6 +15,9 @@ export interface Task {
   hasTime: boolean;
   completed: boolean;
   completedAt: number | null;
+  /** Optional Cloudinary image attachment. */
+  imageUrl: string | null;
+  imagePublicId: string | null;
   createdAt: number;
 }
 
@@ -57,7 +60,7 @@ export interface Note {
   color: string;
   format: NoteFormat;
   imageUrl: string | null;
-  imagePath: string | null;
+  imagePublicId: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -69,7 +72,7 @@ export interface UserProfile {
   name: string;
   email: string;
   photoURL: string | null;
-  photoPath: string | null;
+  photoPublicId: string | null;
   theme: ThemeMode;
   createdAt: number;
 }

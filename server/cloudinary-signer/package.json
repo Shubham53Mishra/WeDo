@@ -1,0 +1,12 @@
+{
+  "name": "wedo-cloudinary-signer",
+  "private": true,
+  "type": "module",
+  "description": "Signs Cloudinary uploads/deletes for WeDo users authenticated with Firebase Auth. Holds the Cloudinary API secret server-side.",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "jose": "^6.0.0"
+  }
+}

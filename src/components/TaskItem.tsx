@@ -1,8 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import type { Palette } from '@/theme/colors';
+import { cldThumb } from '@/services/images';
 import type { Priority, Task } from '@/types';
 import { formatTime, relativeDay } from '@/utils/date';
 import { isOverdue } from '@/utils/stats';
@@ -105,6 +106,13 @@ export const TaskItem = memo(function TaskItem({ task, onToggle, onPress, varian
         {title}
         {when}
       </View>
+      {task.imageUrl && (
+        <Image
+          source={{ uri: cldThumb(task.imageUrl, 96) ?? undefined }}
+          style={[styles.thumb, { backgroundColor: colors.surfaceAlt }]}
+          accessibilityLabel="Task image"
+        />
+      )}
       <PriorityBadge priority={task.priority} />
     </Card>
   );
@@ -123,4 +131,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
   card: { flexDirection: 'row', alignItems: 'center', paddingVertical: 18, marginBottom: 12 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  thumb: { width: 36, height: 36, borderRadius: 8, marginRight: 10 },
 });

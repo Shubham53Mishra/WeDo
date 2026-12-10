@@ -2,7 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, initializeAuth, type Auth, type Persistence } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 // getReactNativePersistence only exists in the React Native build of @firebase/auth, which Metro
 // picks via the "react-native" export condition. Its public TypeScript types point at the web
@@ -35,7 +34,6 @@ export const isFirebaseConfigured = missingFirebaseKeys.length === 0;
 let app: FirebaseApp | undefined;
 let auth: Auth | undefined;
 let db: Firestore | undefined;
-let storage: FirebaseStorage | undefined;
 
 if (isFirebaseConfigured) {
   app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -46,7 +44,6 @@ if (isFirebaseConfigured) {
     auth = getAuth(app);
   }
   db = getFirestore(app);
-  storage = getStorage(app);
 }
 
 function required<T>(value: T | undefined, name: string): T {
@@ -56,4 +53,4 @@ function required<T>(value: T | undefined, name: string): T {
 
 export const firebaseAuth = () => required(auth, 'Auth');
 export const firestore = () => required(db, 'Firestore');
-export const firebaseStorage = () => required(storage, 'Storage');
+// Images are hosted on Cloudinary (see src/services/images.ts); Firebase Storage is not used.

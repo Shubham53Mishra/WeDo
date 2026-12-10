@@ -11,8 +11,9 @@ import { ListRow } from '@/components/ui/Select';
 import { useUser } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
-import { pickImage } from '@/services/storage';
-import { authErrorMessage, logOut, updateAvatar, updateTheme } from '@/services/users';
+import { ImageSourceSheet } from '@/components/ImageSourceSheet';
+import { pickImage, type ImageSource } from '@/services/images';
+import { authErrorMessage, logOut, removeAvatar, updateAvatar, updateTheme } from '@/services/users';
 import type { ThemeMode } from '@/types';
 import { isOverdue, dayStreak } from '@/utils/stats';
 import { isSameDay } from '@/utils/date';
@@ -24,7 +25,9 @@ export default function Profile() {
   const insets = useSafeAreaInsets();
   const { user, uid, profile } = useUser();
   const { tasks, goals } = useData();
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const uploading = progress !== null;
   const [themeSheet, setThemeSheet] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -32,16 +35,27 @@ export default function Profile() {
     tasks.filter((t) => isOverdue(t)).length +
     tasks.filter((t) => !t.completed && !isOverdue(t) && isSameDay(t.dueAt, Date.now())).length;
 
-  const changePhoto = async () => {
+  const changePhoto = async (source: ImageSource) => {
     try {
-      const uri = await pickImage([1, 1]);
-      if (!uri) return;
-      setUploading(true);
-      await updateAvatar(user, uri);
+      const picked = await pickImage(source, [1, 1]);
+      if (!picked) return;
+      setProgress(0);
+      await updateAvatar(user, picked, setProgress);
     } catch (e) {
       Alert.alert('Upload failed', authErrorMessage(e));
     } finally {
-      setUploading(false);
+      setProgress(null);
+    }
+  };
+
+  const deletePhoto = async () => {
+    try {
+      setProgress(0);
+      await removeAvatar(user);
+    } catch (e) {
+      Alert.alert('Error', authErrorMessage(e));
+    } finally {
+      setProgress(null);
     }
   };
 
@@ -73,8 +87,15 @@ export default function Profile() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
       <View style={[styles.hero, { backgroundColor: colors.navy, paddingTop: insets.top + 16 }]}>
         <View style={styles.heroTop}>
-          <Pressable onPress={changePhoto} accessibilityLabel="Change profile photo" disabled={uploading}>
+          <Pressable onPress={() => setPhotoSheet(true)} accessibilityLabel="Change profile photo" disabled={uploading}>
             <Avatar uri={profile?.photoURL} name={profile?.name} size={76} borderColor="#FFFFFF" />
+            {uploading && (
+              <View style={styles.avatarOverlay}>
+                <AppText size={13} weight="bold" color="#fff">
+                  {Math.round((progress ?? 0) * 100)}%
+                </AppText>
+              </View>
+            )}
             <View style={[styles.camera, { backgroundColor: colors.primary, borderColor: colors.navy }]}>
               {uploading ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="camera" size={12} color="#fff" />}
             </View>
@@ -119,6 +140,14 @@ export default function Profile() {
         <Button title="Log Out" variant="soft" icon="log-out" onPress={confirmLogout} loading={loggingOut} style={{ marginTop: 18 }} />
       </View>
 
+      <ImageSourceSheet
+        visible={photoSheet}
+        title="Profile photo"
+        onClose={() => setPhotoSheet(false)}
+        onPick={changePhoto}
+        onRemove={profile?.photoURL ? deletePhoto : undefined}
+      />
+
       <Modal visible={themeSheet} transparent animationType="fade" onRequestClose={() => setThemeSheet(false)} statusBarTranslucent>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} onPress={() => setThemeSheet(false)} />
         <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 20 }]}>
@@ -159,6 +188,13 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 28,
   },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  avatarOverlay: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 38,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   camera: {
     position: 'absolute',
     right: -2,

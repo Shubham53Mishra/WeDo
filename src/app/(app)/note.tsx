@@ -23,7 +23,10 @@ import { useUser } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
 import { defaultFormat, notesApi, noteTitle } from '@/services/data';
-import { deleteFile, pickImage, uploadImage } from '@/services/storage';
+import { ImageField } from '@/components/ImageField';
+import { ImageSourceSheet } from '@/components/ImageSourceSheet';
+import { draftFrom, saveWithImage, type DraftImage } from '@/services/imageDraft';
+import { cldThumb, pickImage, type ImageSource } from '@/services/images';
 import { authErrorMessage } from '@/services/users';
 import { accentColor } from '@/theme/colors';
 import { fonts } from '@/theme/typography';
@@ -50,7 +53,9 @@ export default function QuickNote() {
   const [content, setContent] = useState('');
   const [color, setColor] = useState('primary');
   const [format, setFormat] = useState<NoteFormat>(defaultFormat);
-  const [image, setImage] = useState<{ uri: string; local: boolean } | null>(null);
+  const [image, setImage] = useState<DraftImage>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [sourceSheet, setSourceSheet] = useState(false);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,7 @@ export default function QuickNote() {
     setContent(n?.content ?? '');
     setColor(n?.color ?? 'primary');
     setFormat(n?.format ?? defaultFormat);
-    setImage(n?.imageUrl ? { uri: n.imageUrl, local: false } : null);
+    setImage(draftFrom(n?.imageUrl, n?.imagePublicId));
     setError(null);
   };
 
@@ -102,10 +107,10 @@ export default function QuickNote() {
     inputRef.current?.focus();
   };
 
-  const attach = async () => {
+  const attach = async (source: ImageSource) => {
     try {
-      const uri = await pickImage([4, 3]);
-      if (uri) setImage({ uri, local: true });
+      const picked = await pickImage(source);
+      if (picked) setImage({ kind: 'local', picked });
     } catch (e) {
       setError(authErrorMessage(e));
     }
@@ -116,26 +121,23 @@ export default function QuickNote() {
     setSaving(true);
     setError(null);
     try {
-      let imageUrl = editing?.imageUrl ?? null;
-      let imagePath = editing?.imagePath ?? null;
-      if (image?.local) {
-        const uploaded = await uploadImage(image.uri, `users/${uid}/notes/${Date.now()}.jpg`);
-        if (imagePath) await deleteFile(imagePath).catch(() => undefined);
-        imageUrl = uploaded.url;
-        imagePath = uploaded.path;
-      } else if (!image && imagePath) {
-        await deleteFile(imagePath).catch(() => undefined);
-        imageUrl = null;
-        imagePath = null;
-      }
-      const data = { content, color, format, imageUrl, imagePath };
-      if (editing) {
-        await notesApi.update(uid, editing.id, data);
-      } else {
-        const id = await notesApi.create(uid, data);
-        setEditingId(id);
-      }
-      if (image?.local && imageUrl) setImage({ uri: imageUrl, local: false });
+      const saved = await saveWithImage(
+        image,
+        editing?.imagePublicId,
+        'note',
+        async (img) => {
+          const data = { content, color, format, ...img };
+          if (editing) {
+            await notesApi.update(uid, editing.id, data);
+            return { id: editing.id, ...img };
+          }
+          const id = await notesApi.create(uid, data);
+          return { id, ...img };
+        },
+        setProgress,
+      );
+      setEditingId(saved.id);
+      setImage(draftFrom(saved.imageUrl, saved.imagePublicId));
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1500);
     } catch (e) {
@@ -185,7 +187,7 @@ export default function QuickNote() {
     { key: 'strike', label: 'S', active: format.strike, onPress: () => toggle('strike'), style: { textDecorationLine: 'line-through' } },
     { key: 'bullet', icon: 'list', active: false, onPress: () => toggleList('bullet') },
     { key: 'number', label: '1.', active: false, onPress: () => toggleList('number') },
-    { key: 'image', icon: 'image', active: !!image, onPress: attach },
+    { key: 'image', icon: 'image', active: !!image, onPress: () => setSourceSheet(true) },
   ];
 
   return (
@@ -232,11 +234,8 @@ export default function QuickNote() {
           textAlignVertical="top"
         />
         {image && (
-          <View style={{ marginTop: 10 }}>
-            <Image source={{ uri: image.uri }} style={styles.image} />
-            <Pressable onPress={() => setImage(null)} style={styles.removeImage} accessibilityLabel="Remove image">
-              <Feather name="x" size={14} color="#fff" />
-            </Pressable>
+          <View style={{ marginTop: 10, marginBottom: -14 }}>
+            <ImageField value={image} onChange={setImage} progress={progress} onError={setError} height={170} />
           </View>
         )}
         <View style={[styles.toolbar, { borderTopColor: colors.border }]}>
@@ -268,6 +267,19 @@ export default function QuickNote() {
         )}
       </Card>
 
+      <ImageSourceSheet
+        visible={sourceSheet}
+        title={image ? 'Replace image' : 'Add image'}
+        onClose={() => setSourceSheet(false)}
+        onPick={attach}
+        onRemove={image ? () => setImage(null) : undefined}
+      />
+      {progress !== null && !image && (
+        <AppText size={12} tone="secondary" style={{ marginTop: 8 }}>
+          Uploading… {Math.round(progress * 100)}%
+        </AppText>
+      )}
+
       <AppText weight="semibold" size={16} style={{ marginTop: 22, marginBottom: 12 }}>
         Recent Notes
       </AppText>
@@ -287,7 +299,15 @@ export default function QuickNote() {
               onPress={() => load(n)}
               style={[styles.noteRow, active && { borderWidth: 1.5, borderColor: colors.primary }]}
             >
-              <IconTile icon={NOTE_ICONS[n.color] ?? 'note-text'} mci color={c.solid} background={c.soft} size={44} />
+              {n.imageUrl ? (
+                <Image
+                  source={{ uri: cldThumb(n.imageUrl, 88) ?? undefined }}
+                  style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: c.soft }}
+                  accessibilityLabel="Note image"
+                />
+              ) : (
+                <IconTile icon={NOTE_ICONS[n.color] ?? 'note-text'} mci color={c.solid} background={c.soft} size={44} />
+              )}
               <View style={{ flex: 1, marginHorizontal: 14 }}>
                 <AppText weight="semibold" size={14} numberOfLines={1}>
                   {noteTitle(n.content)}
@@ -317,18 +337,6 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   tool: { width: 38, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  image: { width: '100%', height: 170, borderRadius: 12 },
-  removeImage: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   noteRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingVertical: 14 },
   fab: {
     position: 'absolute',
