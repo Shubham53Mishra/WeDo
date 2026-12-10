@@ -1,0 +1,248 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (WeDo)
+// ===============================================================
+//
+// All data is private to its owner and lives under users/{uid}.
+// Dates are stored as epoch milliseconds (number), set by the client.
+//
+// Collection: users            Document ID: Firebase Auth uid
+//   - name: string (required, 1-80)
+//   - email: string|null (required, must equal the signed-in user's email when a string)
+//   - photoURL: string|null (required, https URL <= 2048)
+//   - photoPath: string|null (required, Storage path scoped to users/{uid}/, <= 300)
+//   - theme: 'light'|'dark'|'system' (required)
+//   - createdAt: number (required, immutable, recent on create)
+//
+// Sub-collection: users/{uid}/tasks/{taskId}
+//   - title: string (1-200)          - description: string (0-2000)
+//   - priority: 'high'|'medium'|'low'
+//   - category: 'work'|'personal'|'health'|'learning'|'others'
+//   - dueAt: number (>= 0)           - hasTime: bool
+//   - completed: bool                - completedAt: number|null
+//   - createdAt: number (immutable, recent on create)
+//
+// Sub-collection: users/{uid}/events/{eventId}
+//   - title: string (1-200)          - startAt: number (>= 0)
+//   - durationMins: number (1-1440)  - location: string (0-200)
+//   - color: string (1-20)           - createdAt: number (immutable, recent on create)
+//
+// Sub-collection: users/{uid}/goals/{goalId}
+//   - title: string (1-200)          - icon: string (1-50)
+//   - color: string (1-20)
+//   - steps: list (<= 50) of maps {id: string, title: string, done: bool}
+//       (Rules cannot iterate lists; element shape is validated client-side.
+//        The list size bounds the document size.)
+//   - createdAt: number (immutable, recent on create)
+//
+// Sub-collection: users/{uid}/notes/{noteId}
+//   - content: string (0-20000)      - color: string (1-20)
+//   - format: map with only bold/italic/underline/strike (bools)
+//   - imageUrl: string|null (https URL <= 2048)
+//   - imagePath: string|null (Storage path scoped to users/{uid}/, <= 300)
+//   - createdAt: number (immutable, recent on create)
+//   - updatedAt: number (recent on every write)
+//
+// Sub-collection: users/{uid}/feedback/{feedbackId}   (write-only inbox)
+//   - message: string (1-5000)       - createdAt: number (recent on create)
+//   Owner may create, and may list/delete (needed for account deletion), but
+//   never get/update.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return incoming().keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return incoming().keys().hasAll(fields);
+    }
+
+    function isStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function isValidUrl(url) {
+      return url is string && url.size() <= 2048 && url.matches('^https://.*');
+    }
+
+    function isNullOrUrl(v) {
+      return v == null || isValidUrl(v);
+    }
+
+    // Storage object path must live inside the caller's own folder.
+    function isScopedPath(path) {
+      return path is string && path.size() <= 300 &&
+        path.matches('^users/' + request.auth.uid + '/.*');
+    }
+
+    function isNullOrScopedPath(v) {
+      return v == null || isScopedPath(v);
+    }
+
+    function isNonNegative(v) {
+      return (v is int || v is float) && v >= 0;
+    }
+
+    // Client epoch-ms timestamp within 15 minutes of server time (allows small clock skew).
+    function isRecentMillis(v) {
+      return (v is int || v is float) &&
+        v > request.time.toMillis() - 900000 &&
+        v < request.time.toMillis() + 900000;
+    }
+
+    function createdAtUnchanged() {
+      return incoming().createdAt == resource.data.createdAt;
+    }
+
+    // ===============================================================
+    // Domain Validators (used by BOTH create and update)
+    // ===============================================================
+
+    function isValidProfile(d) {
+      return hasOnlyAllowedFields(['name', 'email', 'photoURL', 'photoPath', 'theme', 'createdAt']) &&
+        hasRequiredFields(['name', 'email', 'photoURL', 'photoPath', 'theme', 'createdAt']) &&
+        isStr(d.name, 1, 80) &&
+        (d.email == null || (d.email is string && d.email.size() <= 320 &&
+                             d.email == request.auth.token.email)) &&
+        isNullOrUrl(d.photoURL) &&
+        isNullOrScopedPath(d.photoPath) &&
+        d.theme in ['light', 'dark', 'system'] &&
+        isNonNegative(d.createdAt);
+    }
+
+    function isValidTask(d) {
+      return hasOnlyAllowedFields(['title', 'description', 'priority', 'category', 'dueAt',
+                                   'hasTime', 'completed', 'completedAt', 'createdAt']) &&
+        hasRequiredFields(['title', 'description', 'priority', 'category', 'dueAt',
+                           'hasTime', 'completed', 'completedAt', 'createdAt']) &&
+        isStr(d.title, 1, 200) &&
+        isStr(d.description, 0, 2000) &&
+        d.priority in ['high', 'medium', 'low'] &&
+        d.category in ['work', 'personal', 'health', 'learning', 'others'] &&
+        isNonNegative(d.dueAt) &&
+        d.hasTime is bool &&
+        d.completed is bool &&
+        // completedAt is set exactly when the task is completed.
+        ((d.completed == true && isNonNegative(d.completedAt)) ||
+         (d.completed == false && d.completedAt == null)) &&
+        isNonNegative(d.createdAt);
+    }
+
+    function isValidEvent(d) {
+      return hasOnlyAllowedFields(['title', 'startAt', 'durationMins', 'location', 'color', 'createdAt']) &&
+        hasRequiredFields(['title', 'startAt', 'durationMins', 'location', 'color', 'createdAt']) &&
+        isStr(d.title, 1, 200) &&
+        isNonNegative(d.startAt) &&
+        (d.durationMins is int || d.durationMins is float) &&
+        d.durationMins >= 1 && d.durationMins <= 1440 &&
+        isStr(d.location, 0, 200) &&
+        isStr(d.color, 1, 20) &&
+        isNonNegative(d.createdAt);
+    }
+
+    function isValidGoal(d) {
+      return hasOnlyAllowedFields(['title', 'icon', 'color', 'steps', 'createdAt']) &&
+        hasRequiredFields(['title', 'icon', 'color', 'steps', 'createdAt']) &&
+        isStr(d.title, 1, 200) &&
+        isStr(d.icon, 1, 50) &&
+        isStr(d.color, 1, 20) &&
+        d.steps is list && d.steps.size() <= 50 &&
+        isNonNegative(d.createdAt);
+    }
+
+    function isValidFormat(f) {
+      return f is map &&
+        f.keys().hasOnly(['bold', 'italic', 'underline', 'strike']) &&
+        f.keys().hasAll(['bold', 'italic', 'underline', 'strike']) &&
+        f.bold is bool && f.italic is bool && f.underline is bool && f.strike is bool;
+    }
+
+    function isValidNote(d) {
+      return hasOnlyAllowedFields(['content', 'color', 'format', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(['content', 'color', 'format', 'imageUrl', 'imagePath', 'createdAt', 'updatedAt']) &&
+        isStr(d.content, 0, 20000) &&
+        isStr(d.color, 1, 20) &&
+        isValidFormat(d.format) &&
+        isNullOrUrl(d.imageUrl) &&
+        isNullOrScopedPath(d.imagePath) &&
+        isNonNegative(d.createdAt) &&
+        isRecentMillis(d.updatedAt);
+    }
+
+    function isValidFeedback(d) {
+      return hasOnlyAllowedFields(['message', 'createdAt']) &&
+        hasRequiredFields(['message', 'createdAt']) &&
+        isStr(d.message, 1, 5000) &&
+        isRecentMillis(d.createdAt);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfile(incoming()) && isRecentMillis(incoming().createdAt);
+      allow update: if isOwner(userId) && isValidProfile(incoming()) && createdAtUnchanged();
+      allow delete: if isOwner(userId);
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTask(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && isValidTask(incoming()) && createdAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /events/{eventId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidEvent(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && isValidEvent(incoming()) && createdAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /goals/{goalId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidGoal(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && isValidGoal(incoming()) && createdAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidNote(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && isValidNote(incoming()) && createdAtUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      // Write-only feedback inbox. `list` + `delete` exist only so account
+      // deletion can clean it up; individual `get` and `update` are denied.
+      match /feedback/{feedbackId} {
+        allow create: if isOwner(userId) && isValidFeedback(incoming());
+        allow list, delete: if isOwner(userId);
+      }
+    }
+
+    // Everything else is denied by default.
+  }
+}

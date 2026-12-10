@@ -1,0 +1,180 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Pressable, Switch, View } from 'react-native';
+import { DateTimeField } from '@/components/DateTimeField';
+import { priorityColors } from '@/components/TaskItem';
+import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
+import { Header, IconButton } from '@/components/ui/Header';
+import { Segmented } from '@/components/ui/Select';
+import { EmptyState, ErrorBanner, LoadingView } from '@/components/ui/States';
+import { Screen } from '@/components/ui/Screen';
+import { TextField } from '@/components/ui/TextField';
+import { useUser } from '@/context/AuthContext';
+import { useData } from '@/context/DataContext';
+import { useTheme } from '@/context/ThemeContext';
+import { tasksApi } from '@/services/data';
+import { authErrorMessage } from '@/services/users';
+import type { Category, Priority, Task } from '@/types';
+import { CATEGORIES } from '@/utils/stats';
+
+export default function TaskScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { tasks, loading } = useData();
+  if (id === 'new') return <TaskForm />;
+  if (loading.tasks) return <LoadingView fill />;
+  const task = tasks.find((t) => t.id === id);
+  if (!task) {
+    return (
+      <Screen>
+        <Header title="Task" back />
+        <EmptyState icon="alert-circle" title="Task not found" message="It may have been deleted." />
+      </Screen>
+    );
+  }
+  return <TaskForm task={task} />;
+}
+
+function defaultDue() {
+  const d = new Date();
+  d.setHours(d.getHours() + 1, 0, 0, 0);
+  return d.getTime();
+}
+
+function TaskForm({ task }: { task?: Task }) {
+  const { colors } = useTheme();
+  const { uid } = useUser();
+  const [title, setTitle] = useState(task?.title ?? '');
+  const [description, setDescription] = useState(task?.description ?? '');
+  const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium');
+  const [category, setCategory] = useState<Category>(task?.category ?? 'work');
+  const [due, setDue] = useState(task?.dueAt ?? defaultDue());
+  const [hasTime, setHasTime] = useState(task?.hasTime ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const setDate = (ms: number) => {
+    const d = new Date(due);
+    const n = new Date(ms);
+    d.setFullYear(n.getFullYear(), n.getMonth(), n.getDate());
+    setDue(d.getTime());
+  };
+  const setTime = (ms: number) => {
+    const d = new Date(due);
+    const n = new Date(ms);
+    d.setHours(n.getHours(), n.getMinutes(), 0, 0);
+    setDue(d.getTime());
+  };
+
+  const submit = async () => {
+    if (!title.trim()) return setError('Please enter a task title.');
+    setError(null);
+    setSaving(true);
+    const dueAt = hasTime ? due : new Date(new Date(due).setHours(0, 0, 0, 0)).getTime();
+    try {
+      if (task) {
+        await tasksApi.update(uid, task.id, {
+          title: title.trim(),
+          description: description.trim(),
+          priority,
+          category,
+          dueAt,
+          hasTime,
+        });
+      } else {
+        await tasksApi.create(uid, { title, description, priority, category, dueAt, hasTime });
+      }
+      router.back();
+    } catch (e) {
+      setError(authErrorMessage(e));
+      setSaving(false);
+    }
+  };
+
+  const remove = () =>
+    Alert.alert('Delete task', `Delete "${task?.title}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await tasksApi.remove(uid, task!.id);
+            router.back();
+          } catch (e) {
+            setError(authErrorMessage(e));
+          }
+        },
+      },
+    ]);
+
+  return (
+    <Screen>
+      <Header
+        title={task ? 'Edit Task' : 'New Task'}
+        back
+        right={task ? <IconButton icon="trash-2" label="Delete task" color={colors.danger} onPress={remove} /> : undefined}
+      />
+      <ErrorBanner message={error} />
+
+      {task && (
+        <Pressable
+          onPress={() => tasksApi.setCompleted(uid, task.id, !task.completed).catch((e) => setError(authErrorMessage(e)))}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            padding: 14,
+            borderRadius: 14,
+            marginBottom: 16,
+            backgroundColor: task.completed ? colors.successSoft : colors.primaryTint,
+          }}
+        >
+          <AppText weight="semibold" color={task.completed ? colors.success : colors.primary} style={{ flex: 1 }}>
+            {task.completed ? '✓ Completed' : 'Mark as completed'}
+          </AppText>
+          <Switch
+            value={task.completed}
+            onValueChange={(v) => tasksApi.setCompleted(uid, task.id, v).catch((e) => setError(authErrorMessage(e)))}
+            trackColor={{ true: colors.success, false: colors.gray }}
+            thumbColor="#fff"
+          />
+        </Pressable>
+      )}
+
+      <TextField label="Title" placeholder="e.g. Design landing page" value={title} onChangeText={setTitle} icon="edit-3" />
+      <TextField
+        label="Description"
+        placeholder="Add details (optional)"
+        value={description}
+        onChangeText={setDescription}
+        multiline
+      />
+
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <DateTimeField label="Date" mode="date" value={due} onChange={setDate} />
+        {hasTime && <DateTimeField label="Time" mode="time" value={due} onChange={setTime} />}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginTop: -4 }}>
+        <AppText size={13} tone="secondary" style={{ flex: 1 }}>
+          Specific time
+        </AppText>
+        <Switch value={hasTime} onValueChange={setHasTime} trackColor={{ true: colors.primary, false: colors.gray }} thumbColor="#fff" />
+      </View>
+
+      <Segmented<Priority>
+        label="Priority"
+        value={priority}
+        onChange={setPriority}
+        colorFor={(k) => priorityColors(colors, k)}
+        options={[
+          { key: 'high', label: 'High' },
+          { key: 'medium', label: 'Medium' },
+          { key: 'low', label: 'Low' },
+        ]}
+      />
+      <Segmented<Category> label="Category" value={category} onChange={setCategory} options={CATEGORIES} />
+
+      <Button title={task ? 'Save Changes' : 'Create Task'} onPress={submit} loading={saving} style={{ marginTop: 12 }} />
+    </Screen>
+  );
+}
