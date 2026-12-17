@@ -21,16 +21,16 @@ export function Segmented<T extends string>({
 }) {
   const { colors } = useTheme();
   return (
-    <View style={{ marginBottom: 14 }}>
+    <View style={{ marginBottom: 22 }}>
       {label && (
-        <AppText size={13} weight="medium" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText size={14} weight="semibold" style={{ marginBottom: 10 }}>
           {label}
         </AppText>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {options.map((o) => {
           const sel = o.key === value;
-          const c = colorFor?.(o.key) ?? { solid: colors.primary, soft: colors.primarySoft };
+          const c = colorFor?.(o.key) ?? { solid: colors.onInk, soft: colors.ink };
           return (
             <Pressable
               key={o.key}
@@ -40,12 +40,12 @@ export function Segmented<T extends string>({
               style={[
                 styles.seg,
                 {
-                  backgroundColor: sel ? c.soft : colors.surface,
-                  borderColor: sel ? c.solid : colors.border,
+                  backgroundColor: sel ? c.soft : colors.surfaceAlt,
+                  borderColor: sel ? (colorFor ? c.solid : c.soft) : colors.surfaceAlt,
                 },
               ]}
             >
-              <AppText size={13} weight={sel ? 'semibold' : 'medium'} color={sel ? c.solid : colors.textSecondary}>
+              <AppText size={15} weight="medium" color={sel ? c.solid : colors.textSecondary}>
                 {o.label}
               </AppText>
             </Pressable>
@@ -57,10 +57,18 @@ export function Segmented<T extends string>({
 }
 
 /** Coloured circles (Quick Note colour row). */
-export function ColorPicker({ value, onChange, size = 28 }: { value: string; onChange: (k: string) => void; size?: number }) {
+export function ColorPicker({
+  value,
+  onChange,
+  size = 36,
+}: {
+  value: string;
+  onChange: (k: string) => void;
+  size?: number;
+}) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
       {accentKeys.map((k) => {
         const c = accentColor(colors, k).solid;
         const sel = value === k;
@@ -78,12 +86,10 @@ export function ColorPicker({ value, onChange, size = 28 }: { value: string; onC
               borderRadius: size / 2,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: sel ? colors.surface : c,
-              borderWidth: sel ? 3 : 0,
-              borderColor: c,
+              backgroundColor: c,
             }}
           >
-            {sel && <View style={{ width: size - 12, height: size - 12, borderRadius: size, backgroundColor: colors.surface }} />}
+            {sel && <Feather name="check" size={16} color={colors.onPrimary} />}
           </Pressable>
         );
       })}
@@ -98,7 +104,6 @@ export function ListRow({
   onPress,
   badge,
   danger,
-  last,
 }: {
   icon: keyof typeof Feather.glyphMap;
   label: string;
@@ -106,31 +111,27 @@ export function ListRow({
   onPress: () => void;
   badge?: number;
   danger?: boolean;
-  last?: boolean;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-        pressed && { opacity: 0.6 },
-      ]}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
     >
-      <Feather name={icon} size={19} color={danger ? colors.danger : colors.text} />
-      <AppText size={14.5} weight="medium" style={{ flex: 1, marginLeft: 14 }} color={danger ? colors.danger : undefined}>
+      <Feather name={icon} size={22} color={danger ? colors.danger : colors.text} />
+      <AppText size={17} weight="medium" style={{ flex: 1, marginLeft: 16 }} color={danger ? colors.danger : undefined}>
         {label}
       </AppText>
       {!!badge && (
-        <View style={[styles.badge, { backgroundColor: colors.orange }]}>
-          <AppText size={11} weight="bold" color="#fff">
+        <View style={[styles.badge, { backgroundColor: colors.panel }]}>
+          <AppText size={12} weight="bold" color={colors.onPanel}>
             {badge > 99 ? '99+' : badge}
           </AppText>
         </View>
       )}
       {!!value && (
-        <AppText size={13} tone="muted" style={{ marginRight: 6 }}>
+        <AppText size={15} tone="secondary" style={{ marginRight: 6 }}>
           {value}
         </AppText>
       )}
@@ -142,17 +143,17 @@ export function ListRow({
 const styles = StyleSheet.create({
   seg: {
     paddingHorizontal: 14,
-    height: 38,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 15, paddingHorizontal: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, minHeight: 56 },
   badge: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,

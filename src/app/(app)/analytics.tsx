@@ -3,14 +3,12 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BarChart } from '@/components/charts/BarChart';
-import { DonutChart } from '@/components/charts/DonutChart';
 import { LineChart } from '@/components/charts/LineChart';
-import { ProgressBar, ProgressRing } from '@/components/charts/ProgressRing';
-import { IconTile } from '@/components/IconTile';
+import { ProgressBar } from '@/components/charts/ProgressBar';
+import { Tally } from '@/components/charts/Tally';
 import { AppText } from '@/components/ui/AppText';
-import { Card } from '@/components/ui/Card';
-import { PillTabs } from '@/components/ui/Chips';
-import { Header } from '@/components/ui/Header';
+import { FilterTabs } from '@/components/ui/Chips';
+import { Header, SectionTitle } from '@/components/ui/Header';
 import { EmptyState, ErrorBanner, LoadingView } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { useData } from '@/context/DataContext';
@@ -42,9 +40,10 @@ export default function Analytics() {
   const line = useMemo(() => dailyCompletion(tasks, offset), [tasks, offset]);
   const bars = useMemo(() => dailyCompletedCounts(tasks, offset), [tasks, offset]);
   const categories = useMemo(() => categoryBreakdown(tasks), [tasks]);
-  const catColors = [colors.primary, colors.pink, colors.orange, colors.teal, colors.success];
+  const stepsDone = goals.reduce((s, g) => s + goalProgress(g).done, 0);
+  const stepsTotal = goals.reduce((s, g) => s + goalProgress(g).total, 0);
 
-  const weekLabel = offset === 0 ? 'This Week' : 'Last Week';
+  const weekLabel = offset === 0 ? 'This week' : 'Last week';
   const { start, end } = weekRange(offset);
   const completedThisWeek = bars.reduce((a, b) => a + b, 0);
   const bestIdx = bars.indexOf(Math.max(...bars));
@@ -53,30 +52,31 @@ export default function Analytics() {
     current.total === 0
       ? 'No tasks scheduled this week yet.'
       : current.score >= 70
-        ? "You're on the right track!"
+        ? "You're on the right track."
         : current.score >= 40
-          ? 'Good progress, keep pushing!'
-          : "Let's pick up the pace!";
+          ? 'Good progress so far.'
+          : "There's still room to catch up.";
 
   const WeekPicker = (
     <Pressable
       onPress={() => setOffset((o) => (o === 0 ? -1 : 0))}
-      style={[styles.weekPill, { borderColor: colors.border, backgroundColor: colors.surface }]}
+      style={[styles.weekPill, { backgroundColor: colors.surfaceAlt }]}
+      accessibilityRole="button"
       accessibilityLabel={`Showing ${weekLabel}. Tap to switch.`}
     >
-      <Feather name="calendar" size={13} color={colors.textSecondary} />
-      <AppText size={12} weight="medium" style={{ marginHorizontal: 6 }}>
+      <AppText size={14} weight="semibold" style={{ marginRight: 6 }}>
         {weekLabel}
       </AppText>
-      <Feather name="chevron-down" size={14} color={colors.textSecondary} />
+      <Feather name="repeat" size={14} color={colors.text} />
     </Pressable>
   );
 
   return (
     <Screen>
       <Header title="Analytics" back right={WeekPicker} />
-      <View style={{ marginBottom: 16 }}>
-        <PillTabs<Tab>
+      <View style={{ marginTop: -12, marginBottom: 24 }}>
+        <FilterTabs<Tab>
+          scroll
           value={tab}
           onChange={setTab}
           options={[
@@ -92,158 +92,133 @@ export default function Analytics() {
         <LoadingView />
       ) : tab === 'overview' ? (
         <>
-          <Card style={{ marginBottom: 14 }}>
-            <AppText weight="semibold" size={15}>
-              Productivity Score
+          <View style={[styles.score, { backgroundColor: colors.panel }]}>
+            <View style={styles.between}>
+              <AppText size={15} weight="semibold" color={colors.onPanel}>
+                Productivity score
+              </AppText>
+              <View style={styles.row}>
+                <Feather
+                  name={delta > 0 ? 'arrow-up' : delta < 0 ? 'arrow-down' : 'minus'}
+                  size={16}
+                  color={colors.onPanel}
+                />
+                <AppText size={15} weight="semibold" color={colors.onPanel} style={{ marginLeft: 4 }}>
+                  {Math.abs(delta)}%
+                </AppText>
+              </View>
+            </View>
+            <AppText
+              size={84}
+              weight="bold"
+              color={colors.onPanel}
+              maxFontSizeMultiplier={1.1}
+              style={{ letterSpacing: -4, marginVertical: 8 }}
+            >
+              {current.score}%
             </AppText>
-            <View style={[styles.row, { marginTop: 14 }]}>
-              <ProgressRing percent={current.score} size={104} stroke={12} labelSize={24} />
-              <View style={{ marginLeft: 22, flex: 1 }}>
-                <View style={styles.row}>
-                  <Feather
-                    name={delta >= 0 ? 'arrow-up' : 'arrow-down'}
-                    size={16}
-                    color={delta >= 0 ? colors.success : colors.danger}
-                  />
-                  <AppText size={16} weight="semibold" color={delta >= 0 ? colors.success : colors.danger} style={{ marginLeft: 4 }}>
-                    {Math.abs(delta)}%
+            <Tally done={current.done} total={current.total} color={colors.onPanel} track={colors.panelTrack} />
+            <AppText size={15} color={colors.onPanelMuted} style={{ marginTop: 14 }}>
+              {current.total ? `${current.done} of ${current.total} tasks done. ` : ''}
+              {message}
+            </AppText>
+          </View>
+
+          <SectionTitle title="Task completion" />
+          <LineChart values={line} labels={WEEKDAYS_SHORT} height={170} />
+
+          <SectionTitle title="By category" />
+          {tasks.length === 0 ? (
+            <EmptyState icon="pie-chart" title="No data yet" message="Create tasks to see your category mix." />
+          ) : (
+            categories.map((c) => (
+              <View key={c.key} style={styles.category}>
+                <View style={[styles.between, { marginBottom: 8 }]}>
+                  <AppText size={17} weight="medium">
+                    {c.label}
+                  </AppText>
+                  <AppText size={15} tone="secondary">
+                    {c.count} {c.count === 1 ? 'task' : 'tasks'}, {c.percent}%
                   </AppText>
                 </View>
-                <AppText size={12} tone="secondary" style={{ marginTop: 2 }}>
-                  vs {offset === 0 ? 'last week' : 'the week before'}
-                </AppText>
-                <AppText size={12} tone="secondary" style={{ marginTop: 10 }}>
-                  {message}
-                </AppText>
+                <ProgressBar ratio={c.percent / 100} color={colors.ink} height={8} />
               </View>
-            </View>
-          </Card>
-
-          <Card style={{ marginBottom: 14 }}>
-            <View style={[styles.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
-              <AppText weight="semibold" size={15}>
-                Task Completion
-              </AppText>
-              <AppText size={12} tone="muted">
-                {weekLabel}
-              </AppText>
-            </View>
-            <LineChart values={line} labels={WEEKDAYS_SHORT} />
-          </Card>
-
-          <Card>
-            <AppText weight="semibold" size={15} style={{ marginBottom: 14 }}>
-              Category Breakdown
-            </AppText>
-            {tasks.length === 0 ? (
-              <EmptyState icon="pie-chart" title="No data yet" message="Create tasks to see your category mix." />
-            ) : (
-              <View style={styles.row}>
-                <DonutChart data={categories.map((c, i) => ({ value: c.count, color: catColors[i] }))} size={124} stroke={24} />
-                <View style={{ flex: 1, marginLeft: 22 }}>
-                  {categories.map((c, i) => (
-                    <View key={c.key} style={[styles.row, { marginBottom: 8 }]}>
-                      <View style={[styles.legendDot, { backgroundColor: catColors[i] }]} />
-                      <AppText size={12.5} style={{ flex: 1 }}>
-                        {c.label}
-                      </AppText>
-                      <AppText size={12.5} weight="medium">
-                        {c.percent}%
-                      </AppText>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-          </Card>
+            ))
+          )}
         </>
       ) : tab === 'productivity' ? (
         <>
-          <View style={styles.statGrid}>
+          <View style={styles.stats}>
             {[
-              { label: 'Completed', value: completedThisWeek, icon: 'check-circle', c: colors.success, bg: colors.successSoft },
-              { label: 'Scheduled', value: current.total, icon: 'list', c: colors.primary, bg: colors.primarySoft },
-              { label: 'Avg / day', value: (completedThisWeek / 7).toFixed(1), icon: 'activity', c: colors.orange, bg: colors.orangeSoft },
-              { label: 'Day streak', value: dayStreak(tasks), icon: 'zap', c: colors.pink, bg: colors.pinkSoft },
+              { label: 'Completed', value: completedThisWeek },
+              { label: 'Scheduled', value: current.total },
+              { label: 'Per day', value: (completedThisWeek / 7).toFixed(1) },
+              { label: 'Day streak', value: dayStreak(tasks) },
             ].map((s) => (
-              <Card key={s.label} style={styles.statCard}>
-                <IconTile icon={s.icon} color={s.c} background={s.bg} size={38} round />
-                <View style={{ marginLeft: 10 }}>
-                  <AppText size={11.5} tone="secondary">
-                    {s.label}
-                  </AppText>
-                  <AppText size={17} weight="bold">
-                    {s.value}
-                  </AppText>
-                </View>
-              </Card>
-            ))}
-          </View>
-          <Card>
-            <AppText weight="semibold" size={15}>
-              Tasks completed per day
-            </AppText>
-            <AppText size={12} tone="muted" style={{ marginBottom: 14 }}>
-              {start.toDateString().slice(4, 10)} – {new Date(end.getTime() - 1).toDateString().slice(4, 10)}
-            </AppText>
-            <BarChart values={bars} labels={WEEKDAYS_SHORT} />
-            {completedThisWeek > 0 && (
-              <AppText size={12.5} tone="secondary" style={{ marginTop: 14 }}>
-                Your most productive day was{' '}
-                <AppText size={12.5} weight="semibold" tone="primary">
-                  {WEEKDAYS_SHORT[bestIdx]}
-                </AppText>{' '}
-                with {bars[bestIdx]} task{bars[bestIdx] === 1 ? '' : 's'} completed.
-              </AppText>
-            )}
-          </Card>
-        </>
-      ) : goals.length === 0 ? (
-        <Card>
-          <EmptyState icon="target" title="No goals yet" message="Set a goal to track your progress here." actionLabel="New Goal" onAction={() => router.push('/goals/new')} />
-        </Card>
-      ) : (
-        <>
-          <Card style={{ marginBottom: 14 }}>
-            <AppText weight="semibold" size={15}>
-              Overall goal progress
-            </AppText>
-            <View style={[styles.row, { marginTop: 14 }]}>
-              <ProgressRing
-                percent={
-                  (goals.reduce((s, g) => s + goalProgress(g).done, 0) /
-                    Math.max(1, goals.reduce((s, g) => s + goalProgress(g).total, 0))) *
-                  100
-                }
-                size={96}
-                stroke={11}
-              />
-              <View style={{ marginLeft: 22 }}>
-                <AppText size={13} weight="medium">
-                  {goals.filter((g) => goalProgress(g).total > 0 && goalProgress(g).ratio === 1).length} of {goals.length} goals
-                  complete
+              <View key={s.label} style={styles.stat}>
+                <AppText size={44} weight="bold" maxFontSizeMultiplier={1.1} style={{ letterSpacing: -1.5 }}>
+                  {s.value}
                 </AppText>
-                <AppText size={12} tone="secondary" style={{ marginTop: 4 }}>
-                  {goals.reduce((s, g) => s + goalProgress(g).done, 0)} steps done in total
+                <AppText size={15} tone="secondary">
+                  {s.label}
                 </AppText>
               </View>
-            </View>
-          </Card>
+            ))}
+          </View>
+          <SectionTitle title="Completed per day" />
+          <AppText size={15} tone="secondary" style={{ marginTop: -8, marginBottom: 16 }}>
+            {start.toDateString().slice(4, 10)} to {new Date(end.getTime() - 1).toDateString().slice(4, 10)}
+          </AppText>
+          <BarChart values={bars} labels={WEEKDAYS_SHORT} height={170} />
+          {completedThisWeek > 0 && (
+            <AppText size={15} tone="secondary" style={{ marginTop: 18 }}>
+              Your most productive day was{' '}
+              <AppText size={15} weight="bold">
+                {WEEKDAYS_SHORT[bestIdx]}
+              </AppText>{' '}
+              with {bars[bestIdx]} task{bars[bestIdx] === 1 ? '' : 's'} completed.
+            </AppText>
+          )}
+        </>
+      ) : goals.length === 0 ? (
+        <EmptyState
+          icon="target"
+          title="No goals yet"
+          message="Set a goal to track your progress here."
+          actionLabel="New goal"
+          onAction={() => router.push('/goals/new')}
+        />
+      ) : (
+        <>
+          <AppText size={44} weight="bold" maxFontSizeMultiplier={1.1} style={{ letterSpacing: -1.5 }}>
+            {stepsDone} of {stepsTotal}
+          </AppText>
+          <AppText size={16} tone="secondary" style={{ marginBottom: 18 }}>
+            steps done, {goals.filter((g) => goalProgress(g).total > 0 && goalProgress(g).ratio === 1).length} of{' '}
+            {goals.length} goals complete
+          </AppText>
+          <Tally done={stepsDone} total={stepsTotal} />
+          <SectionTitle title="Each goal" />
           {goals.map((g) => {
             const p = goalProgress(g);
             const c = accentColor(colors, g.color);
             return (
-              <Card key={g.id} style={{ marginBottom: 12 }} onPress={() => router.push({ pathname: '/goals/[id]', params: { id: g.id } })}>
-                <View style={[styles.row, { justifyContent: 'space-between', marginBottom: 10 }]}>
-                  <AppText weight="semibold" size={14} style={{ flex: 1 }} numberOfLines={1}>
+              <Pressable
+                key={g.id}
+                style={({ pressed }) => [styles.category, pressed && { opacity: 0.6 }]}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/goals/[id]', params: { id: g.id } })}
+              >
+                <View style={[styles.between, { marginBottom: 8 }]}>
+                  <AppText weight="medium" size={17} style={{ flex: 1 }} numberOfLines={1}>
                     {g.title}
                   </AppText>
-                  <AppText size={12} weight="semibold" color={c.solid}>
+                  <AppText size={15} tone="secondary">
                     {Math.round(p.ratio * 100)}%
                   </AppText>
                 </View>
-                <ProgressBar ratio={p.ratio} color={c.solid} />
-              </Card>
+                <Tally done={p.done} total={p.total} color={c.solid} />
+              </Pressable>
             );
           })}
         </>
@@ -254,15 +229,16 @@ export default function Analytics() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   weekPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
     borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    height: 34,
+    paddingHorizontal: 16,
+    height: 44,
   },
-  legendDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
-  statGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginBottom: 14 },
-  statCard: { width: '48%', flexDirection: 'row', alignItems: 'center', padding: 14 },
+  score: { borderRadius: radius.xl, padding: 22 },
+  category: { paddingVertical: 10 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 20 },
+  stat: { width: '50%' },
 });

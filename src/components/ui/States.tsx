@@ -8,7 +8,7 @@ export function LoadingView({ label = 'Loading…', fill }: { label?: string; fi
   const { colors } = useTheme();
   return (
     <View style={[styles.center, fill && { flex: 1, backgroundColor: colors.background }]}>
-      <ActivityIndicator color={colors.primary} size="large" />
+      <ActivityIndicator color={colors.textMuted} />
       <AppText tone="muted" size={13} style={{ marginTop: 10 }}>
         {label}
       </AppText>
@@ -32,14 +32,14 @@ export function EmptyState({
   const { colors } = useTheme();
   return (
     <View style={[styles.center, { paddingVertical: 28 }]}>
-      <View style={[styles.iconWrap, { backgroundColor: colors.primarySoft }]}>
-        <Feather name={icon} size={24} color={colors.primary} />
+      <View style={[styles.iconWrap, { backgroundColor: colors.panelSoft }]}>
+        <Feather name={icon} size={22} color={colors.text} />
       </View>
-      <AppText weight="semibold" size={15} align="center">
+      <AppText weight="bold" size={18} align="center">
         {title}
       </AppText>
       {!!message && (
-        <AppText tone="muted" size={13} align="center" style={{ marginTop: 4, maxWidth: 260 }}>
+        <AppText tone="secondary" size={15} align="center" style={{ marginTop: 4, maxWidth: 260 }}>
           {message}
         </AppText>
       )}
@@ -50,13 +50,30 @@ export function EmptyState({
   );
 }
 
-export function ErrorBanner({ message }: { message: string | null | undefined }) {
+export const ErrorBanner = ({ message }: { message: string | null | undefined }) => (
+  <Banner message={message} kind="danger" />
+);
+
+export const SuccessBanner = ({ message }: { message: string | null | undefined }) => (
+  <Banner message={message} kind="success" />
+);
+
+function Banner({ message, kind }: { message: string | null | undefined; kind: 'danger' | 'success' }) {
   const { colors } = useTheme();
   if (!message) return null;
   return (
-    <View style={[styles.banner, { backgroundColor: colors.dangerSoft }]}>
-      <Feather name="alert-circle" size={16} color={colors.danger} style={{ marginRight: 8 }} />
-      <AppText size={13} tone="danger" style={{ flex: 1 }}>
+    <View
+      style={[styles.banner, { backgroundColor: kind === 'danger' ? colors.dangerSoft : colors.successSoft }]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      <Feather
+        name={kind === 'danger' ? 'alert-circle' : 'check-circle'}
+        size={16}
+        color={colors[kind]}
+        style={{ marginRight: 8 }}
+      />
+      <AppText size={14} tone={kind} style={{ flex: 1 }}>
         {message}
       </AppText>
     </View>
@@ -73,5 +90,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 12,
   },
-  banner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, marginBottom: 12 },
+  banner: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 14, marginBottom: 16 },
 });

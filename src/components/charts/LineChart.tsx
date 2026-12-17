@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { useTheme } from '@/context/ThemeContext';
 import { AppText } from '../ui/AppText';
 
@@ -11,20 +11,20 @@ interface Props {
   height?: number;
 }
 
-/** Smooth area line chart with 0/50/100% guide lines (Task Completion card). */
+/** Smooth area line chart with 0/50/100% guide lines for task completion. */
 export function LineChart({ values, labels, height = 150 }: Props) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
-  const axisW = 34;
+  const axisW = 36;
   const padTop = 8;
   const chartW = Math.max(0, width - axisW);
   const chartH = height - padTop - 6;
 
   // Carry the previous value forward so gaps don't drop to 0.
-  let last = 0;
-  const filled = values.map((v) => (v == null ? last : (last = v)));
+  const filled: number[] = [];
+  for (const v of values) filled.push(v ?? filled[filled.length - 1] ?? 0);
   const pts = filled.map((v, i) => ({
-    x: axisW + (filled.length > 1 ? (i / (filled.length - 1)) * (chartW - 8) + 4 : chartW / 2),
+    x: axisW + ((i + 0.5) / filled.length) * chartW, // centred over its weekday label
     y: padTop + chartH - (v / 100) * chartH,
   }));
 
@@ -45,22 +45,14 @@ export function LineChart({ values, labels, height = 150 }: Props) {
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {width > 0 && (
         <Svg width={width} height={height}>
-          <Defs>
-            <LinearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={colors.primary} stopOpacity={0.28} />
-              <Stop offset="1" stopColor={colors.primary} stopOpacity={0.02} />
-            </LinearGradient>
-          </Defs>
           {[0, 50, 100].map((g) => {
             const y = padTop + chartH - (g / 100) * chartH;
-            return (
-              <Line key={g} x1={axisW} x2={width} y1={y} y2={y} stroke={colors.border} strokeDasharray="4 4" />
-            );
+            return <Line key={g} x1={axisW} x2={width} y1={y} y2={y} stroke={colors.border} strokeDasharray="4 4" />;
           })}
-          <Path d={area} fill="url(#area)" />
-          <Path d={line} stroke={colors.primary} strokeWidth={2.5} fill="none" />
+          <Path d={area} fill={colors.panel} fillOpacity={0.1} />
+          <Path d={line} stroke={colors.panel} strokeWidth={3} fill="none" />
           {pts.map((p, i) => (
-            <Circle key={i} cx={p.x} cy={p.y} r={3.5} fill={colors.surface} stroke={colors.primary} strokeWidth={2} />
+            <Circle key={i} cx={p.x} cy={p.y} r={3.5} fill={colors.surface} stroke={colors.panel} strokeWidth={2.5} />
           ))}
         </Svg>
       )}
@@ -69,7 +61,7 @@ export function LineChart({ values, labels, height = 150 }: Props) {
         [100, 50, 0].map((g) => (
           <AppText
             key={g}
-            size={10}
+            size={11}
             tone="muted"
             style={{ position: 'absolute', left: 0, top: padTop + chartH - (g / 100) * chartH - 7 }}
           >
@@ -78,7 +70,7 @@ export function LineChart({ values, labels, height = 150 }: Props) {
         ))}
       <View style={{ flexDirection: 'row', marginLeft: axisW, marginTop: 4 }}>
         {labels.map((l) => (
-          <AppText key={l} size={10} tone="muted" align="center" style={{ flex: 1 }}>
+          <AppText key={l} size={11} tone="muted" align="center" style={{ flex: 1 }}>
             {l}
           </AppText>
         ))}

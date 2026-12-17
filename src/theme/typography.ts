@@ -1,12 +1,12 @@
 export const fonts = {
-  regular: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semibold: 'Inter_600SemiBold',
-  bold: 'Inter_700Bold',
+  regular: 'SchibstedGrotesk_400Regular',
+  medium: 'SchibstedGrotesk_500Medium',
+  semibold: 'SchibstedGrotesk_600SemiBold',
+  bold: 'SchibstedGrotesk_700Bold',
 } as const;
 
 export const radius = {
-  sm: 10,
+  sm: 8,
   md: 14,
   lg: 18,
   xl: 24,
@@ -15,9 +15,12 @@ export const radius = {
 
 export const spacing = {
   xs: 4,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 6,
+  md: 8,
+  lg: 10,
+  xl: 14,
   xxl: 24,
 } as const;
+
+/** Keeps content readable on tablets and in landscape. */
+export const MAX_CONTENT_WIDTH = 640;

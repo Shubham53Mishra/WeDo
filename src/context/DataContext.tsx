@@ -31,10 +31,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DataState>(initial);
 
   useEffect(() => {
-    if (!user) {
-      setState(initial);
-      return;
-    }
+    if (!user) return;
     const uid = user.uid;
     const onError = (e: Error) => setState((s) => ({ ...s, error: authErrorMessage(e) }));
     const listen = <K extends 'tasks' | 'events' | 'goals' | 'notes'>(
@@ -42,8 +39,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       order: string,
       map: (id: string, d: Record<string, unknown>) => DataState[K][number],
     ) =>
-      subscribeCollection(uid, key, order, map, (items) =>
-        setState((s) => ({ ...s, [key]: items, loading: { ...s.loading, [key]: false }, error: null })),
+      subscribeCollection(
+        uid,
+        key,
+        order,
+        map,
+        (items) => setState((s) => ({ ...s, [key]: items, loading: { ...s.loading, [key]: false }, error: null })),
         (e) => {
           setState((s) => ({ ...s, loading: { ...s.loading, [key]: false } }));
           onError(e);
@@ -56,7 +57,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       listen('goals', 'createdAt', mapGoal),
       listen('notes', 'updatedAt', mapNote),
     ];
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      unsubs.forEach((u) => u());
+      setState(initial); // never show one user's data to the next
+    };
   }, [user]);
 
   return <DataContext.Provider value={state}>{children}</DataContext.Provider>;

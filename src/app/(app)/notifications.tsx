@@ -1,15 +1,15 @@
 import { router } from 'expo-router';
 import { useMemo } from 'react';
-import { View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { IconTile } from '@/components/IconTile';
 import { taskWhen } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
-import { Card } from '@/components/ui/Card';
-import { Header } from '@/components/ui/Header';
+import { Header, SectionTitle } from '@/components/ui/Header';
 import { EmptyState } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
+import { useNow } from '@/hooks/useNow';
 import { formatTime, isSameDay } from '@/utils/date';
 import { isOverdue } from '@/utils/stats';
 
@@ -17,26 +17,30 @@ import { isOverdue } from '@/utils/stats';
 export default function Notifications() {
   const { colors } = useTheme();
   const { tasks, events } = useData();
-  const now = Date.now();
+  const now = useNow();
 
   const items = useMemo(() => {
-    const overdue = tasks.filter((t) => isOverdue(t, now)).map((t) => ({
-      key: `o-${t.id}`,
-      icon: 'alert-circle',
-      color: colors.danger,
-      bg: colors.dangerSoft,
-      title: t.title,
-      body: `Overdue · was due ${taskWhen(t)}`,
-      onPress: () => router.push({ pathname: '/task/[id]', params: { id: t.id } }),
-    }));
+    const overdue = tasks
+      .filter((t) => isOverdue(t, now))
+      .map((t) => ({
+        key: `o-${t.id}`,
+        icon: 'alert-circle',
+        color: colors.danger,
+        bg: colors.dangerSoft,
+        title: t.title,
+        group: 'Overdue',
+        body: `Was due ${taskWhen(t)}`,
+        onPress: () => router.push({ pathname: '/task/[id]', params: { id: t.id } }),
+      }));
     const today = tasks
       .filter((t) => !t.completed && !isOverdue(t, now) && isSameDay(t.dueAt, now))
       .map((t) => ({
         key: `t-${t.id}`,
         icon: 'clock',
-        color: colors.primary,
-        bg: colors.primarySoft,
+        color: colors.text,
+        bg: colors.panelSoft,
         title: t.title,
+        group: 'Due today',
         body: `Due today${t.hasTime ? ` at ${formatTime(t.dueAt)}` : ''}`,
         onPress: () => router.push({ pathname: '/task/[id]', params: { id: t.id } }),
       }));
@@ -49,34 +53,60 @@ export default function Notifications() {
         color: colors.teal,
         bg: colors.tealSoft,
         title: e.title,
-        body: `Today at ${formatTime(e.startAt)}${e.location ? ` · ${e.location}` : ''}`,
+        group: 'Events today',
+        body: `Today at ${formatTime(e.startAt)}${e.location ? `, ${e.location}` : ''}`,
         onPress: () => router.push({ pathname: '/event/[id]', params: { id: e.id } }),
       }));
     return [...overdue, ...today, ...ev];
   }, [tasks, events, colors, now]);
 
+  const groups = [...new Set(items.map((n) => n.group))];
+
   return (
     <Screen>
-      <Header title="Notifications" back />
-      {items.length === 0 ? (
-        <Card>
-          <EmptyState icon="bell" title="You're all caught up" message="Overdue tasks, today's tasks and events will show here." />
-        </Card>
-      ) : (
-        items.map((n) => (
-          <Card key={n.key} onPress={n.onPress} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-            <IconTile icon={n.icon} color={n.color} background={n.bg} size={42} round />
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <AppText weight="semibold" size={14} numberOfLines={1}>
-                {n.title}
-              </AppText>
-              <AppText size={12} tone="secondary" style={{ marginTop: 2 }}>
-                {n.body}
-              </AppText>
-            </View>
-          </Card>
-        ))
+      <Header
+        title="Notifications"
+        back
+        subtitle={
+          items.length ? `${items.length} ${items.length === 1 ? 'thing needs' : 'things need'} you today` : undefined
+        }
+      />
+      {items.length === 0 && (
+        <EmptyState
+          icon="bell"
+          title="You're all caught up"
+          message="Overdue tasks, today's tasks and events will show here."
+        />
       )}
+      {groups.map((group) => (
+        <View key={group}>
+          <SectionTitle title={group} />
+          {items
+            .filter((n) => n.group === group)
+            .map((n) => (
+              <Pressable
+                key={n.key}
+                onPress={n.onPress}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+              >
+                <IconTile icon={n.icon} color={n.color} background={n.bg} size={48} />
+                <View style={{ flex: 1 }}>
+                  <AppText weight="medium" size={17} numberOfLines={2}>
+                    {n.title}
+                  </AppText>
+                  <AppText size={14} tone="secondary">
+                    {n.body}
+                  </AppText>
+                </View>
+              </Pressable>
+            ))}
+        </View>
+      ))}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 64, paddingVertical: 8 },
+});

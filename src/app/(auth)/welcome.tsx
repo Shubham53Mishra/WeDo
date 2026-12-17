@@ -1,9 +1,7 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppLogo } from '@/components/AppLogo';
-import { OnboardingIllustration } from '@/components/illustrations/OnboardingIllustration';
+import { BrandMark } from '@/components/BrandMark';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { useTheme } from '@/context/ThemeContext';
@@ -11,72 +9,40 @@ import { useTheme } from '@/context/ThemeContext';
 export default function Welcome() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const compact = height < 720;
-  const titleSize = Math.min(34, width * 0.085);
+  const { width } = useWindowDimensions();
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <LinearGradient
-        colors={['#E4E5FF', '#F1F1FF', '#F8F8FF']}
-        style={[StyleSheet.absoluteFill, { bottom: '22%' }]}
-      />
-      <View style={{ flex: 1, paddingTop: insets.top + 20, paddingHorizontal: 24 }}>
-        <AppLogo />
-        <View style={{ marginTop: compact ? 18 : 28 }}>
-          <AppText size={titleSize} weight="bold" color="#171A2C" style={{ lineHeight: titleSize * 1.15 }}>
-            Your Life,
-          </AppText>
-          <AppText size={titleSize} weight="bold" color={colors.primary} style={{ lineHeight: titleSize * 1.15 }}>
-            Organized
-          </AppText>
-          <AppText size={titleSize} weight="bold" color="#171A2C" style={{ lineHeight: titleSize * 1.15 }}>
-            in One Place
-          </AppText>
-        </View>
-        <AppText size={14} color="#5F6477" style={{ marginTop: 12, maxWidth: 300, lineHeight: 21 }}>
-          Track your goals, manage your tasks, and see your progress — all in one beautiful dashboard.
-        </AppText>
-        <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
-          <OnboardingIllustration width={Math.min(width - 32, compact ? 270 : 340)} />
-        </View>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.panel }}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <AppText size={22} weight="bold" color={colors.onPanel}>
+        WeDo
+      </AppText>
+      <View style={styles.mark}>
+        <BrandMark width={Math.min(width - 96, 300)} first="#FFFFFF" second={colors.onPanel} />
       </View>
-
-      <View
-        style={[
-          styles.bottom,
-          { backgroundColor: colors.surface, paddingBottom: insets.bottom + 20 },
-        ]}
+      <AppText
+        size={width < 360 ? 42 : 52}
+        weight="bold"
+        color={colors.onPanel}
+        accessibilityRole="header"
+        maxFontSizeMultiplier={1.15}
+        style={{ letterSpacing: -1.8 }}
       >
-        <Button
-          title="Get Started"
-          variant="navy"
-          iconRight="arrow-right"
-          onPress={() => router.push('/signup')}
-          style={{ height: 54 }}
-        />
-        <View style={styles.loginRow}>
-          <AppText size={13} tone="secondary">
-            Already have an account?{' '}
-          </AppText>
-          <Pressable onPress={() => router.push('/login')} hitSlop={8}>
-            <AppText size={13} weight="semibold" tone="primary">
-              Log In
-            </AppText>
-          </Pressable>
-        </View>
-      </View>
-    </View>
+        What we plan,{'\n'}we do.
+      </AppText>
+      <AppText size={17} color={colors.onPanelMuted} style={{ marginTop: 14, marginBottom: 32 }}>
+        Tasks, calendar, goals and notes, kept in one calm place.
+      </AppText>
+      <Button title="Get started" variant="onPanel" onPress={() => router.push('/signup')} />
+      <Button title="Log in" variant="ghost" onPress={() => router.push('/login')} style={{ marginTop: 4 }} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  bottom: {
-    paddingHorizontal: 24,
-    paddingTop: 28,
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-    marginTop: -24,
-  },
-  loginRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 18 },
+  content: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24 },
+  mark: { flexGrow: 1, justifyContent: 'center', paddingVertical: 40 },
 });

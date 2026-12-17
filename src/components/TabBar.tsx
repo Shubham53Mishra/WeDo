@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
+import { radius } from '@/theme/typography';
 import { AddSheet } from './AddSheet';
 import { AppText } from './ui/AppText';
 
@@ -14,9 +15,9 @@ const TABS: Record<string, { label: string; icon: keyof typeof Feather.glyphMap 
   profile: { label: 'Profile', icon: 'user' },
 };
 
-/** Bottom bar with a raised centre "+" button, matching the reference. */
+/** Bottom bar with a centre "+" button. */
 export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState(false);
 
@@ -24,7 +25,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const renderTab = (route: (typeof state.routes)[number]) => {
     const meta = TABS[route.name];
     const focused = state.routes[state.index]?.key === route.key;
-    const color = focused ? colors.primary : colors.textMuted;
+    const color = focused ? colors.text : colors.textMuted;
     return (
       <Pressable
         key={route.key}
@@ -38,7 +39,13 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         style={styles.tab}
       >
         <Feather name={meta.icon} size={21} color={color} />
-        <AppText size={10.5} weight={focused ? 'semibold' : 'medium'} color={color} style={{ marginTop: 4 }}>
+        <AppText
+          size={11}
+          maxFontSizeMultiplier={1.1}
+          weight={focused ? 'semibold' : 'medium'}
+          color={color}
+          style={{ marginTop: 4 }}
+        >
           {meta.label}
         </AppText>
       </Pressable>
@@ -52,9 +59,8 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           styles.bar,
           {
             backgroundColor: colors.surface,
-            paddingBottom: Math.max(insets.bottom, 10),
+            paddingBottom: Math.max(insets.bottom, 8),
             borderTopColor: colors.border,
-            shadowOpacity: isDark ? 0 : 0.08,
           },
         ]}
       >
@@ -62,13 +68,11 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         <View style={styles.tab}>
           <Pressable
             onPress={() => setSheet(true)}
+            accessibilityRole="button"
             accessibilityLabel="Create new"
-            style={({ pressed }) => [
-              styles.fab,
-              { backgroundColor: colors.primary, shadowColor: colors.primary, transform: [{ scale: pressed ? 0.94 : 1 }] },
-            ]}
+            style={({ pressed }) => [styles.add, { backgroundColor: colors.panel, opacity: pressed ? 0.8 : 1 }]}
           >
-            <Feather name="plus" size={26} color="#fff" />
+            <Feather name="plus" size={22} color={colors.onPanel} />
           </Pressable>
         </View>
         {routes.slice(2).map(renderTab)}
@@ -79,32 +83,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    shadowColor: '#1B2341',
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 12,
-  },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  fab: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -26,
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
-  },
+  bar: { flexDirection: 'row', paddingTop: 8, borderTopWidth: 1 },
+  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  add: { width: 52, height: 46, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

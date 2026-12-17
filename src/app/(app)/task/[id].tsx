@@ -21,9 +21,9 @@ import type { Category, Priority, Task } from '@/types';
 import { CATEGORIES } from '@/utils/stats';
 
 export default function TaskScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
   const { tasks, loading } = useData();
-  if (id === 'new') return <TaskForm />;
+  if (id === 'new') return <TaskForm initialDate={date ? Number(date) : undefined} />;
   if (loading.tasks) return <LoadingView fill />;
   const task = tasks.find((t) => t.id === id);
   if (!task) {
@@ -37,20 +37,22 @@ export default function TaskScreen() {
   return <TaskForm task={task} />;
 }
 
-function defaultDue() {
+/** The next full hour, or 9 AM when a day was chosen before opening the form. */
+function defaultDue(day?: number) {
+  if (day) return new Date(day).setHours(9, 0, 0, 0);
   const d = new Date();
   d.setHours(d.getHours() + 1, 0, 0, 0);
   return d.getTime();
 }
 
-function TaskForm({ task }: { task?: Task }) {
+function TaskForm({ task, initialDate }: { task?: Task; initialDate?: number }) {
   const { colors } = useTheme();
   const { uid } = useUser();
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium');
   const [category, setCategory] = useState<Category>(task?.category ?? 'work');
-  const [due, setDue] = useState(task?.dueAt ?? defaultDue());
+  const [due, setDue] = useState(task?.dueAt ?? defaultDue(initialDate));
   const [hasTime, setHasTime] = useState(task?.hasTime ?? true);
   const [image, setImage] = useState<DraftImage>(draftFrom(task?.imageUrl, task?.imagePublicId));
   const [progress, setProgress] = useState<number | null>(null);
@@ -124,54 +126,73 @@ function TaskForm({ task }: { task?: Task }) {
   return (
     <Screen>
       <Header
-        title={task ? 'Edit Task' : 'New Task'}
+        title={task ? 'Edit task' : 'New task'}
         back
-        right={task ? <IconButton icon="trash-2" label="Delete task" color={colors.danger} onPress={remove} /> : undefined}
+        right={task ? <IconButton icon="trash-2" label="Delete task" onPress={remove} /> : undefined}
       />
       <ErrorBanner message={error} />
 
       {task && (
         <Pressable
-          onPress={() => tasksApi.setCompleted(uid, task.id, !task.completed).catch((e) => setError(authErrorMessage(e)))}
+          onPress={() =>
+            tasksApi.setCompleted(uid, task.id, !task.completed).catch((e) => setError(authErrorMessage(e)))
+          }
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            padding: 14,
-            borderRadius: 14,
-            marginBottom: 16,
-            backgroundColor: task.completed ? colors.successSoft : colors.primaryTint,
+            padding: 18,
+            borderRadius: 18,
+            marginBottom: 24,
+            backgroundColor: task.completed ? colors.successSoft : colors.surfaceAlt,
           }}
         >
-          <AppText weight="semibold" color={task.completed ? colors.success : colors.primary} style={{ flex: 1 }}>
-            {task.completed ? '✓ Completed' : 'Mark as completed'}
+          <AppText
+            size={17}
+            weight="semibold"
+            color={task.completed ? colors.success : colors.text}
+            style={{ flex: 1 }}
+          >
+            {task.completed ? 'Completed' : 'Mark as completed'}
           </AppText>
           <Switch
             value={task.completed}
             onValueChange={(v) => tasksApi.setCompleted(uid, task.id, v).catch((e) => setError(authErrorMessage(e)))}
-            trackColor={{ true: colors.success, false: colors.gray }}
+            trackColor={{ true: colors.panel, false: colors.gray }}
             thumbColor="#fff"
           />
         </Pressable>
       )}
 
-      <TextField label="Title" placeholder="e.g. Design landing page" value={title} onChangeText={setTitle} icon="edit-3" />
+      <TextField
+        label="Title"
+        placeholder="e.g. Design landing page"
+        value={title}
+        onChangeText={setTitle}
+        maxLength={200}
+      />
       <TextField
         label="Description"
         placeholder="Add details (optional)"
         value={description}
         onChangeText={setDescription}
         multiline
+        maxLength={2000}
       />
 
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <DateTimeField label="Date" mode="date" value={due} onChange={setDate} />
         {hasTime && <DateTimeField label="Time" mode="time" value={due} onChange={setTime} />}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, marginTop: -4 }}>
-        <AppText size={13} tone="secondary" style={{ flex: 1 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 20 }}>
+        <AppText size={17} weight="medium" style={{ flex: 1 }}>
           Specific time
         </AppText>
-        <Switch value={hasTime} onValueChange={setHasTime} trackColor={{ true: colors.primary, false: colors.gray }} thumbColor="#fff" />
+        <Switch
+          value={hasTime}
+          onValueChange={setHasTime}
+          trackColor={{ true: colors.panel, false: colors.gray }}
+          thumbColor="#fff"
+        />
       </View>
 
       <Segmented<Priority>
@@ -189,7 +210,7 @@ function TaskForm({ task }: { task?: Task }) {
       <ImageField label="Image (optional)" value={image} onChange={setImage} progress={progress} onError={setError} />
 
       <Button
-        title={progress !== null ? `Uploading ${Math.round(progress * 100)}%` : task ? 'Save Changes' : 'Create Task'}
+        title={progress !== null ? `Uploading ${Math.round(progress * 100)}%` : task ? 'Save changes' : 'Create task'}
         onPress={submit}
         loading={saving && progress === null}
         disabled={saving}

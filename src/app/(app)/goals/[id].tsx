@@ -1,13 +1,13 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { ProgressRing } from '@/components/charts/ProgressRing';
-import { GOAL_ICONS, IconTile } from '@/components/IconTile';
+import { Tally } from '@/components/charts/Tally';
+import { GOAL_ICONS } from '@/components/IconTile';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Header, IconButton } from '@/components/ui/Header';
+import { CheckBox } from '@/components/ui/CheckBox';
+import { Header, IconButton, SectionTitle } from '@/components/ui/Header';
 import { ColorPicker } from '@/components/ui/Select';
 import { EmptyState, ErrorBanner, LoadingView } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
@@ -89,67 +89,68 @@ function GoalDetail({ goalId }: { goalId: string }) {
   return (
     <Screen>
       <Header
-        title="Goal"
+        title={goal.title}
         back
         right={
           <View style={{ flexDirection: 'row' }}>
             <IconButton icon="edit-2" label="Edit goal" onPress={() => setEditing(true)} />
-            <IconButton icon="trash-2" label="Delete goal" color={colors.danger} onPress={remove} />
+            <IconButton icon="trash-2" label="Delete goal" onPress={remove} />
           </View>
         }
       />
       <ErrorBanner message={error} />
-      <Card style={{ alignItems: 'center', paddingVertical: 22 }}>
-        <IconTile icon={goal.icon} mci color={c.solid} background={c.soft} size={60} round />
-        <AppText size={20} weight="bold" align="center" style={{ marginTop: 12 }}>
-          {goal.title}
+      <View style={[styles.summary, { backgroundColor: c.soft }]}>
+        <View style={styles.summaryRow}>
+          <AppText size={52} weight="bold" maxFontSizeMultiplier={1.1} style={{ letterSpacing: -2 }}>
+            {Math.round(p.ratio * 100)}%
+          </AppText>
+          <MaterialCommunityIcons
+            name={goal.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+            size={36}
+            color={c.solid}
+          />
+        </View>
+        <AppText size={16} tone="secondary" style={{ marginBottom: 18 }}>
+          {p.done} of {p.total} steps completed
         </AppText>
-        <AppText tone="muted" size={13} style={{ marginTop: 4, marginBottom: 16 }}>
-          {p.done}/{p.total} steps completed
-        </AppText>
-        <ProgressRing percent={p.ratio * 100} size={96} stroke={11} />
-      </Card>
+        <Tally done={p.done} total={p.total} color={c.solid} track={colors.background} />
+      </View>
 
-      <AppText weight="semibold" size={16} style={{ marginTop: 22, marginBottom: 10 }}>
-        Steps
-      </AppText>
-      <Card style={{ paddingVertical: 4 }}>
+      <SectionTitle title="Steps" />
+      <View>
         {goal.steps.length === 0 && (
-          <AppText tone="muted" size={13} style={{ paddingVertical: 14 }}>
-            No steps yet — add the first one below.
+          <AppText tone="secondary" size={15} style={{ paddingVertical: 12 }}>
+            No steps yet. Add the first one below.
           </AppText>
         )}
-        {goal.steps.map((s, i) => (
-          <View
-            key={s.id}
-            style={[styles.step, i < goal.steps.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
-          >
-            <Pressable
+        {goal.steps.map((s) => (
+          <View key={s.id} style={styles.step}>
+            <CheckBox
+              checked={s.done}
               onPress={() => save(goal.steps.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)))}
-              hitSlop={8}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: s.done }}
-              style={[
-                styles.check,
-                s.done ? { backgroundColor: c.solid, borderColor: c.solid } : { borderColor: colors.gray },
-              ]}
-            >
-              {s.done && <Feather name="check" size={13} color="#fff" />}
-            </Pressable>
+              label={`Mark ${s.title} ${s.done ? 'incomplete' : 'complete'}`}
+            />
             <AppText
-              size={14}
+              size={17}
               weight="medium"
-              style={[{ flex: 1, marginLeft: 12 }, s.done && { textDecorationLine: 'line-through', color: colors.textMuted }]}
+              style={[
+                { flex: 1, marginLeft: 14 },
+                s.done && { textDecorationLine: 'line-through', color: colors.textMuted },
+              ]}
             >
               {s.title}
             </AppText>
-            <Pressable onPress={() => save(goal.steps.filter((x) => x.id !== s.id))} hitSlop={8} accessibilityLabel="Remove step">
-              <Feather name="x" size={16} color={colors.textMuted} />
+            <Pressable
+              onPress={() => save(goal.steps.filter((x) => x.id !== s.id))}
+              hitSlop={8}
+              accessibilityLabel="Remove step"
+            >
+              <Feather name="x" size={20} color={colors.textMuted} />
             </Pressable>
           </View>
         ))}
-        <View style={[styles.addRow, { borderTopColor: colors.border }]}>
-          <Feather name="plus" size={18} color={colors.primary} />
+        <View style={[styles.addRow, { backgroundColor: colors.surfaceAlt }]}>
+          <Feather name="plus" size={18} color={colors.textMuted} />
           <TextInput
             placeholder="Add a step"
             placeholderTextColor={colors.textMuted}
@@ -167,7 +168,7 @@ function GoalDetail({ goalId }: { goalId: string }) {
             </Pressable>
           )}
         </View>
-      </Card>
+      </View>
     </Screen>
   );
 }
@@ -185,8 +186,6 @@ function GoalForm({ existingId, onDone }: { existingId?: string; onDone?: () => 
   const [steps, setSteps] = useState<string[]>(existing ? [] : ['']);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => setError(null), [title]);
 
   const submit = async () => {
     if (!title.trim()) return setError('Please give your goal a name.');
@@ -214,14 +213,23 @@ function GoalForm({ existingId, onDone }: { existingId?: string; onDone?: () => 
   return (
     <Screen>
       <Header
-        title={existing ? 'Edit Goal' : 'New Goal'}
+        title={existing ? 'Edit goal' : 'New goal'}
         back={!existing}
         right={existing ? <IconButton icon="x" label="Cancel" onPress={() => onDone?.()} /> : undefined}
       />
       <ErrorBanner message={error} />
-      <TextField label="Goal" placeholder="e.g. Learn New Skills" value={title} onChangeText={setTitle} icon="target" />
+      <TextField
+        label="Goal"
+        placeholder="e.g. Learn New Skills"
+        value={title}
+        onChangeText={(v) => {
+          setTitle(v);
+          setError(null);
+        }}
+        maxLength={200}
+      />
 
-      <AppText size={13} weight="medium" tone="secondary" style={{ marginBottom: 8 }}>
+      <AppText size={14} weight="semibold" style={{ marginBottom: 8 }}>
         Icon
       </AppText>
       <View style={styles.iconGrid}>
@@ -234,7 +242,7 @@ function GoalForm({ existingId, onDone }: { existingId?: string; onDone?: () => 
               accessibilityLabel={`Icon ${name}`}
               style={[
                 styles.iconOption,
-                { backgroundColor: sel ? c.soft : colors.surface, borderColor: sel ? c.solid : colors.border },
+                { backgroundColor: sel ? c.soft : colors.surfaceAlt, borderColor: sel ? c.solid : colors.surfaceAlt },
               ]}
             >
               <MaterialCommunityIcons name={name} size={22} color={sel ? c.solid : colors.textSecondary} />
@@ -243,14 +251,14 @@ function GoalForm({ existingId, onDone }: { existingId?: string; onDone?: () => 
         })}
       </View>
 
-      <AppText size={13} weight="medium" tone="secondary" style={{ marginTop: 16, marginBottom: 10 }}>
+      <AppText size={14} weight="semibold" style={{ marginTop: 16, marginBottom: 10 }}>
         Colour
       </AppText>
       <ColorPicker value={color} onChange={setColor} />
 
       {!existing && (
         <>
-          <AppText size={13} weight="medium" tone="secondary" style={{ marginTop: 20, marginBottom: 8 }}>
+          <AppText size={14} weight="semibold" style={{ marginTop: 20, marginBottom: 8 }}>
             Steps
           </AppText>
           {steps.map((s, i) => (
@@ -263,37 +271,60 @@ function GoalForm({ existingId, onDone }: { existingId?: string; onDone?: () => 
                 />
               </View>
               {steps.length > 1 && (
-                <Pressable onPress={() => setSteps(steps.filter((_, j) => j !== i))} style={{ marginLeft: 10, marginBottom: 14 }} hitSlop={8}>
+                <Pressable
+                  onPress={() => setSteps(steps.filter((_, j) => j !== i))}
+                  style={{ marginLeft: 10, marginBottom: 18 }}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove step ${i + 1}`}
+                >
                   <Feather name="x" size={18} color={colors.textMuted} />
                 </Pressable>
               )}
             </View>
           ))}
-          <Pressable onPress={() => setSteps([...steps, ''])} style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Pressable
+            onPress={() => setSteps([...steps, ''])}
+            accessibilityRole="button"
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
+          >
             <Feather name="plus" size={16} color={colors.primary} />
-            <AppText weight="semibold" tone="primary" style={{ marginLeft: 6 }}>
+            <AppText size={16} weight="bold" tone="primary" style={{ marginLeft: 6 }}>
               Add step
             </AppText>
           </Pressable>
         </>
       )}
 
-      <Button title={existing ? 'Save Changes' : 'Create Goal'} onPress={submit} loading={saving} style={{ marginTop: 28 }} />
+      <Button
+        title={existing ? 'Save changes' : 'Create goal'}
+        onPress={submit}
+        loading={saving}
+        style={{ marginTop: 28 }}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  step: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
-  check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  addRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
-  addInput: { flex: 1, marginLeft: 10, fontFamily: fonts.regular, fontSize: 14, paddingVertical: 6 },
+  summary: { borderRadius: radius.xl, padding: 20 },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  step: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 8 },
+  addRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    borderRadius: radius.md,
+  },
+  addInput: { flex: 1, marginLeft: 10, fontFamily: fonts.regular, fontSize: 16, paddingVertical: 6 },
   iconGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   iconOption: {
     width: 50,
     height: 50,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },

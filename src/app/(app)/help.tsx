@@ -3,9 +3,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Header } from '@/components/ui/Header';
-import { ErrorBanner } from '@/components/ui/States';
+import { Header, SectionTitle } from '@/components/ui/Header';
+import { ErrorBanner, SuccessBanner } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { TextField } from '@/components/ui/TextField';
 import { useUser } from '@/context/AuthContext';
@@ -16,7 +15,7 @@ import { authErrorMessage } from '@/services/users';
 const FAQ = [
   {
     q: 'How do I add a task?',
-    a: 'Tap the + button in the middle of the tab bar and choose "New Task", or use "Add Task" in Quick Actions on Home.',
+    a: 'Tap the + button in the middle of the tab bar and choose "Task", or use "Add task" on Home.',
   },
   {
     q: 'How is my productivity score calculated?',
@@ -32,7 +31,7 @@ const FAQ = [
   },
   {
     q: 'How do I change my photo or password?',
-    a: 'Open Profile → Settings. You can also tap your photo on the Profile screen to change it.',
+    a: 'Open Profile, then Settings. You can also tap your photo on the Profile screen to change it.',
   },
 ];
 
@@ -62,42 +61,35 @@ export default function Help() {
 
   return (
     <Screen>
-      <Header title="Help & Support" back />
-      <AppText weight="semibold" size={16} style={{ marginBottom: 10 }}>
-        Frequently asked questions
-      </AppText>
-      <Card style={{ paddingVertical: 4, marginBottom: 20 }}>
+      <Header title="Help and support" back />
+      <View>
         {FAQ.map((f, i) => (
           <Pressable
             key={f.q}
             onPress={() => setOpen(open === i ? null : i)}
-            style={[styles.item, i < FAQ.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open === i }}
+            style={[styles.item, i < FAQ.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <AppText weight="medium" size={14} style={{ flex: 1 }}>
+              <AppText weight="semibold" size={17} style={{ flex: 1, marginRight: 12 }}>
                 {f.q}
               </AppText>
-              <Feather name={open === i ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+              <Feather name={open === i ? 'minus' : 'plus'} size={20} color={colors.text} />
             </View>
             {open === i && (
-              <AppText size={13} tone="secondary" style={{ marginTop: 8, lineHeight: 19 }}>
+              <AppText size={16} tone="secondary" style={{ marginTop: 8, marginRight: 32 }}>
                 {f.a}
               </AppText>
             )}
           </Pressable>
         ))}
-      </Card>
+      </View>
 
-      <AppText weight="semibold" size={16} style={{ marginBottom: 10 }}>
-        Send us feedback
-      </AppText>
-      <Card>
+      <SectionTitle title="Send us feedback" />
+      <View>
         <ErrorBanner message={error} />
-        {sent && (
-          <AppText tone="success" weight="medium" style={{ marginBottom: 10 }}>
-            ✓ Thanks! Your message was sent.
-          </AppText>
-        )}
+        <SuccessBanner message={sent ? 'Thanks. Your message was sent.' : null} />
         <TextField
           placeholder="Tell us what's on your mind…"
           value={message}
@@ -106,13 +98,14 @@ export default function Help() {
             setSent(false);
           }}
           multiline
+          maxLength={5000}
         />
-        <Button title="Send" icon="send" onPress={send} loading={sending} />
-      </Card>
+        <Button title="Send" onPress={send} loading={sending} />
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  item: { paddingVertical: 14 },
+  item: { paddingVertical: 18 },
 });

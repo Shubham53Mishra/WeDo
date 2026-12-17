@@ -1,6 +1,6 @@
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,10 +12,9 @@ import {
   type TextInputInstance,
   type TextStyle,
 } from 'react-native';
-import { IconTile } from '@/components/IconTile';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
-import { Card } from '@/components/ui/Card';
-import { Header, IconButton } from '@/components/ui/Header';
+import { Header, IconButton, SectionTitle } from '@/components/ui/Header';
 import { ColorPicker } from '@/components/ui/Select';
 import { EmptyState, ErrorBanner, LoadingView } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
@@ -29,7 +28,7 @@ import { draftFrom, saveWithImage, type DraftImage } from '@/services/imageDraft
 import { cldThumb, pickImage, type ImageSource } from '@/services/images';
 import { authErrorMessage } from '@/services/users';
 import { accentColor } from '@/theme/colors';
-import { fonts } from '@/theme/typography';
+import { fonts, radius } from '@/theme/typography';
 import type { Note, NoteFormat } from '@/types';
 import { formatShortDate } from '@/utils/date';
 
@@ -44,6 +43,7 @@ const NOTE_ICONS: Record<string, string> = {
 
 export default function QuickNote() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { uid } = useUser();
   const { notes, loading } = useData();
   const params = useLocalSearchParams<{ id?: string }>();
@@ -72,14 +72,13 @@ export default function QuickNote() {
     setError(null);
   };
 
-  useEffect(() => {
-    if (params.id && !loading.notes) {
-      const n = notes.find((x) => x.id === params.id);
-      if (n) load(n);
-    }
-    // Only when opened with an id param.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.id, loading.notes]);
+  // Opened from a link: load that note once, as soon as notes have arrived.
+  const [openedId, setOpenedId] = useState<string>();
+  if (params.id && params.id !== openedId && !loading.notes) {
+    setOpenedId(params.id);
+    const n = notes.find((x) => x.id === params.id);
+    if (n) load(n);
+  }
 
   const toggle = (k: keyof NoteFormat) => setFormat((f) => ({ ...f, [k]: !f[k] }));
 
@@ -180,15 +179,43 @@ export default function QuickNote() {
             : 'none',
   };
 
-  const tools: { key: string; icon?: keyof typeof Feather.glyphMap; label?: string; active: boolean; onPress: () => void; style?: TextStyle }[] = [
-    { key: 'bold', label: 'B', active: format.bold, onPress: () => toggle('bold'), style: { fontFamily: fonts.bold } },
-    { key: 'italic', label: 'I', active: format.italic, onPress: () => toggle('italic'), style: { fontStyle: 'italic' } },
-    { key: 'underline', label: 'U', active: format.underline, onPress: () => toggle('underline'), style: { textDecorationLine: 'underline' } },
-    { key: 'strike', label: 'S', active: format.strike, onPress: () => toggle('strike'), style: { textDecorationLine: 'line-through' } },
-    { key: 'bullet', icon: 'list', active: false, onPress: () => toggleList('bullet') },
-    { key: 'number', label: '1.', active: false, onPress: () => toggleList('number') },
-    { key: 'image', icon: 'image', active: !!image, onPress: () => setSourceSheet(true) },
+  const tools: {
+    key: string;
+    icon?: keyof typeof Feather.glyphMap;
+    label?: string;
+    active: boolean;
+    style?: TextStyle;
+  }[] = [
+    { key: 'bold', label: 'B', active: format.bold, style: { fontFamily: fonts.bold } },
+    {
+      key: 'italic',
+      label: 'I',
+      active: format.italic,
+      style: { fontStyle: 'italic' },
+    },
+    {
+      key: 'underline',
+      label: 'U',
+      active: format.underline,
+      style: { textDecorationLine: 'underline' },
+    },
+    {
+      key: 'strike',
+      label: 'S',
+      active: format.strike,
+      style: { textDecorationLine: 'line-through' },
+    },
+    { key: 'bullet', icon: 'list', active: false },
+    { key: 'number', label: '1.', active: false },
+    { key: 'image', icon: 'image', active: !!image },
   ];
+
+  // Runs only when a toolbar button is tapped, never while the screen is drawn.
+  const runTool = (key: string) => {
+    if (key === 'bold' || key === 'italic' || key === 'underline' || key === 'strike') toggle(key);
+    else if (key === 'bullet' || key === 'number') toggleList(key);
+    else if (key === 'image') setSourceSheet(true);
+  };
 
   return (
     <Screen
@@ -198,35 +225,44 @@ export default function QuickNote() {
             load(null);
             inputRef.current?.focus();
           }}
-          style={({ pressed }) => [styles.fab, { backgroundColor: colors.primary, shadowColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
+          style={({ pressed }) => [
+            styles.fab,
+            { backgroundColor: colors.panel, bottom: insets.bottom + 20, opacity: pressed ? 0.8 : 1 },
+          ]}
+          accessibilityRole="button"
           accessibilityLabel="New note"
         >
-          <Feather name="plus" size={26} color="#fff" />
+          <Feather name="plus" size={26} color={colors.onPanel} />
         </Pressable>
       }
     >
       <Header
-        title="Quick Note"
+        title="Notes"
         back
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {editing && <IconButton icon="trash-2" label="Delete note" color={colors.danger} onPress={remove} />}
+            {editing && <IconButton icon="trash-2" label="Delete note" onPress={remove} />}
             {saving ? (
-              <ActivityIndicator color={colors.primary} style={{ width: 40 }} />
+              <ActivityIndicator color={colors.text} style={{ width: 40 }} />
             ) : (
-              <IconButton icon="check" label="Save note" onPress={save} color={savedFlash ? colors.success : colors.text} />
+              <IconButton
+                icon="check"
+                label="Save note"
+                onPress={save}
+                color={savedFlash ? colors.success : undefined}
+              />
             )}
           </View>
         }
       />
       <ErrorBanner message={error} />
 
-      <Card style={{ borderTopWidth: 3, borderTopColor: accent.solid }}>
+      <View style={[styles.paper, { backgroundColor: accent.soft }]}>
         <TextInput
           ref={inputRef}
           multiline
-          placeholder="Write something..."
-          placeholderTextColor={colors.textMuted}
+          placeholder="Write something"
+          placeholderTextColor={colors.textSecondary}
           value={content}
           onChangeText={setContent}
           onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
@@ -238,19 +274,19 @@ export default function QuickNote() {
             <ImageField value={image} onChange={setImage} progress={progress} onError={setError} height={170} />
           </View>
         )}
-        <View style={[styles.toolbar, { borderTopColor: colors.border }]}>
+        <View style={[styles.toolbar, { borderTopColor: accent.solid }]}>
           {tools.map((t) => (
             <Pressable
               key={t.key}
-              onPress={t.onPress}
-              style={[styles.tool, t.active && { backgroundColor: colors.primarySoft }]}
+              onPress={() => runTool(t.key)}
+              style={[styles.tool, t.active && { backgroundColor: colors.background }]}
               accessibilityLabel={t.key}
               accessibilityState={{ selected: t.active }}
             >
               {t.icon ? (
-                <Feather name={t.icon} size={17} color={t.active ? colors.primary : colors.textSecondary} />
+                <Feather name={t.icon} size={17} color={colors.text} />
               ) : (
-                <AppText size={16} weight="semibold" color={t.active ? colors.primary : colors.textSecondary} style={t.style}>
+                <AppText size={16} weight="semibold" color={colors.text} style={t.style}>
                   {t.label}
                 </AppText>
               )}
@@ -261,11 +297,11 @@ export default function QuickNote() {
           <ColorPicker value={color} onChange={setColor} />
         </View>
         {savedFlash && (
-          <AppText size={12} tone="success" style={{ marginTop: 10 }}>
-            ✓ Saved
+          <AppText size={13} weight="medium" tone="success" style={{ marginTop: 12 }} accessibilityLiveRegion="polite">
+            Saved
           </AppText>
         )}
-      </Card>
+      </View>
 
       <ImageSourceSheet
         visible={sourceSheet}
@@ -280,47 +316,54 @@ export default function QuickNote() {
         </AppText>
       )}
 
-      <AppText weight="semibold" size={16} style={{ marginTop: 22, marginBottom: 12 }}>
-        Recent Notes
-      </AppText>
+      <SectionTitle title="Your notes" />
       {loading.notes ? (
         <LoadingView label="Loading notes…" />
       ) : notes.length === 0 ? (
-        <Card>
-          <EmptyState icon="file-text" title="No notes yet" message="Write something above and tap ✓ to save it." />
-        </Card>
+        <EmptyState
+          icon="file-text"
+          title="No notes yet"
+          message="Write something above and tap the check mark to save it."
+        />
       ) : (
-        notes.map((n) => {
-          const c = accentColor(colors, n.color);
-          const active = n.id === editingId;
-          return (
-            <Card
-              key={n.id}
-              onPress={() => load(n)}
-              style={[styles.noteRow, active && { borderWidth: 1.5, borderColor: colors.primary }]}
-            >
-              {n.imageUrl ? (
-                <Image
-                  source={{ uri: cldThumb(n.imageUrl, 88) ?? undefined }}
-                  style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: c.soft }}
-                  accessibilityLabel="Note image"
-                />
-              ) : (
-                <IconTile icon={NOTE_ICONS[n.color] ?? 'note-text'} mci color={c.solid} background={c.soft} size={44} />
-              )}
-              <View style={{ flex: 1, marginHorizontal: 14 }}>
-                <AppText weight="semibold" size={14} numberOfLines={1}>
+        <View style={styles.grid}>
+          {notes.map((n) => {
+            const c = accentColor(colors, n.color);
+            const active = n.id === editingId;
+            return (
+              <Pressable
+                key={n.id}
+                onPress={() => load(n)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={({ pressed }) => [
+                  styles.tile,
+                  { backgroundColor: c.soft, borderColor: active ? c.solid : c.soft, opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                {n.imageUrl ? (
+                  <Image
+                    source={{ uri: cldThumb(n.imageUrl, 320, 160) ?? undefined }}
+                    style={styles.tileImage}
+                    accessibilityLabel="Note image"
+                  />
+                ) : (
+                  <MaterialCommunityIcons
+                    name={(NOTE_ICONS[n.color] ?? 'note-text') as keyof typeof MaterialCommunityIcons.glyphMap}
+                    size={22}
+                    color={c.solid}
+                  />
+                )}
+                <AppText weight="semibold" size={17} numberOfLines={3} style={{ flexGrow: 1, marginTop: 10 }}>
                   {noteTitle(n.content)}
                 </AppText>
-                <AppText size={12} tone="muted" style={{ marginTop: 2 }}>
+                <AppText size={13} tone="secondary" style={{ marginTop: 10 }}>
                   {formatShortDate(n.updatedAt)}
-                  {n.imageUrl ? '  ·  📷' : ''}
                 </AppText>
-              </View>
-              <Feather name="chevron-right" size={18} color={colors.textMuted} />
-            </Card>
-          );
-        })
+              </Pressable>
+            );
+          })}
+        </View>
       )}
       <View style={{ height: 70 }} />
     </Screen>
@@ -328,7 +371,7 @@ export default function QuickNote() {
 }
 
 const styles = StyleSheet.create({
-  editor: { minHeight: 130, fontSize: 15, lineHeight: 22, padding: 0 },
+  editor: { minHeight: 150, fontSize: 18, lineHeight: 27, padding: 0 },
   toolbar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -336,20 +379,26 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
   },
-  tool: { width: 38, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  noteRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingVertical: 14 },
+  tool: { flex: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  paper: { borderRadius: radius.xl, padding: 20 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
+  tile: {
+    flexGrow: 1,
+    flexBasis: 130,
+    maxWidth: '48.2%',
+    minHeight: 148,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    padding: 14,
+  },
+  tileImage: { width: '100%', height: 72, borderRadius: 10 },
   fab: {
     position: 'absolute',
-    right: 22,
-    bottom: 34,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    right: 24,
+    width: 60,
+    height: 60,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
   },
 });

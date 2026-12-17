@@ -19,14 +19,18 @@ export function IconTile({ icon, color, background, size = 44, round, mci }: Pro
       style={{
         width: size,
         height: size,
-        borderRadius: round ? size / 2 : size * 0.32,
+        borderRadius: round ? size / 2 : size * 0.27,
         backgroundColor: background,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
       {mci ? (
-        <MaterialCommunityIcons name={icon as keyof typeof MaterialCommunityIcons.glyphMap} size={iconSize} color={color} />
+        <MaterialCommunityIcons
+          name={icon as keyof typeof MaterialCommunityIcons.glyphMap}
+          size={iconSize}
+          color={color}
+        />
       ) : (
         <Feather name={icon as keyof typeof Feather.glyphMap} size={iconSize} color={color} />
       )}

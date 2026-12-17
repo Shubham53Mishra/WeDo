@@ -1,22 +1,20 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppLogo } from './AppLogo';
+import { useTheme } from '@/context/ThemeContext';
+import { BrandMark } from './BrandMark';
 import { AppText } from './ui/AppText';
 import { Header } from './ui/Header';
-import { useTheme } from '@/context/ThemeContext';
+import { StatusStrip } from './ui/StatusStrip';
 
-/** Shared layout for Log In / Sign Up / Forgot password, in the onboarding style. */
+/** Shared layout for Log in / Create account / Reset password. */
 export function AuthShell({
   title,
-  highlight,
   subtitle,
   children,
   footer,
 }: {
   title: string;
-  highlight?: string;
   subtitle: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -24,26 +22,38 @@ export function AuthShell({
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <LinearGradient colors={[colors.primarySoft, colors.background]} style={[StyleSheet.absoluteFill, { bottom: '55%' }]} />
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingHorizontal: 24, paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <Header title="" back />
-        <AppLogo size={48} />
-        <View style={{ marginTop: 20, marginBottom: 24 }}>
-          <AppText size={28} weight="bold">
-            {title}
-            {highlight ? <AppText size={28} weight="bold" tone="primary">{` ${highlight}`}</AppText> : null}
-          </AppText>
-          <AppText tone="secondary" style={{ marginTop: 6 }}>
-            {subtitle}
-          </AppText>
-        </View>
+        <Header title={title} subtitle={subtitle} back right={<BrandMark width={44} />} />
         {children}
         {footer}
       </ScrollView>
+      <StatusStrip />
     </KeyboardAvoidingView>
   );
 }
+
+/** "Already have an account? Log in" style row under the form. */
+export function AuthSwitch({ prompt, action, onPress }: { prompt: string; action: string; onPress: () => void }) {
+  return (
+    <View style={styles.switchRow}>
+      <AppText size={16} tone="secondary">
+        {prompt}{' '}
+      </AppText>
+      <Pressable onPress={onPress} hitSlop={12} accessibilityRole="link">
+        <AppText size={16} weight="bold" tone="primary">
+          {action}
+        </AppText>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24 },
+  switchRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 28 },
+});

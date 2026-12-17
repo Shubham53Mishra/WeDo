@@ -5,7 +5,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { draftUri, type DraftImage } from '@/services/imageDraft';
 import { pickImage, type ImageSource } from '@/services/images';
 import { radius } from '@/theme/typography';
-import { ProgressBar } from './charts/ProgressRing';
+import { ProgressBar } from './charts/ProgressBar';
 import { ImageSourceSheet } from './ImageSourceSheet';
 import { AppText } from './ui/AppText';
 
@@ -38,9 +38,9 @@ export function ImageField({ label, value, onChange, progress = null, onError, h
   };
 
   return (
-    <View style={{ marginBottom: 14 }}>
+    <View style={{ marginBottom: 18 }}>
       {label && (
-        <AppText size={13} weight="medium" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText size={14} weight="semibold" style={{ marginBottom: 8 }}>
           {label}
         </AppText>
       )}
@@ -55,7 +55,7 @@ export function ImageField({ label, value, onChange, progress = null, onError, h
           />
           {loading && <ActivityIndicator style={StyleSheet.absoluteFill} color={colors.primary} />}
           {uploading ? (
-            <View style={[styles.uploadOverlay, { backgroundColor: 'rgba(17,20,40,0.55)' }]}>
+            <View style={[styles.uploadOverlay, { backgroundColor: 'rgba(12,12,14,0.6)' }]}>
               <AppText size={13} weight="semibold" color="#fff" style={{ marginBottom: 8 }}>
                 Uploading… {Math.round((progress ?? 0) * 100)}%
               </AppText>
@@ -77,8 +77,8 @@ export function ImageField({ label, value, onChange, progress = null, onError, h
             </View>
           )}
           {value?.kind === 'local' && !uploading && (
-            <View style={[styles.pendingTag, { backgroundColor: colors.primary }]}>
-              <AppText size={11} weight="semibold" color="#fff">
+            <View style={[styles.pendingTag, { backgroundColor: colors.ink }]}>
+              <AppText size={12} weight="medium" color={colors.onInk}>
                 Uploads when you save
               </AppText>
             </View>
@@ -97,13 +97,13 @@ export function ImageField({ label, value, onChange, progress = null, onError, h
               onPress={() => pick(b.source)}
               style={({ pressed }) => [
                 styles.addBtn,
-                { borderColor: colors.border, backgroundColor: pressed ? colors.primaryTint : colors.surface },
+                { backgroundColor: colors.surfaceAlt, opacity: pressed ? 0.7 : 1 },
               ]}
               accessibilityRole="button"
               accessibilityLabel={`Add image from ${b.text}`}
             >
-              <Feather name={b.icon} size={18} color={colors.primary} />
-              <AppText size={13} weight="semibold" tone="primary" style={{ marginLeft: 8 }}>
+              <Feather name={b.icon} size={18} color={colors.text} />
+              <AppText size={14} weight="medium" style={{ marginLeft: 8 }}>
                 {b.text}
               </AppText>
             </Pressable>
@@ -133,18 +133,23 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(17,20,40,0.6)',
+    backgroundColor: 'rgba(12,12,14,0.65)',
     paddingHorizontal: 10,
-    height: 30,
-    borderRadius: 15,
+    height: 34,
+    borderRadius: 10,
   },
-  pendingTag: { position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  pendingTag: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
   addBtn: {
     flex: 1,
-    height: 52,
+    height: 56,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

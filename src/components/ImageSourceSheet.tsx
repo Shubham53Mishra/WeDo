@@ -1,10 +1,11 @@
 import { Feather } from '@expo/vector-icons';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import type { ImageSource } from '@/services/images';
+import { radius } from '@/theme/typography';
 import { IconTile } from './IconTile';
 import { AppText } from './ui/AppText';
+import { Sheet } from './ui/Sheet';
 
 /** Bottom sheet: Take photo / Choose from gallery / (optional) Remove. */
 export function ImageSourceSheet({
@@ -21,55 +22,39 @@ export function ImageSourceSheet({
   onClose: () => void;
 }) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const options: { key: string; label: string; icon: keyof typeof Feather.glyphMap; color: string; bg: string; run: () => void }[] = [
-    { key: 'camera', label: 'Take photo', icon: 'camera', color: colors.primary, bg: colors.primarySoft, run: () => onPick('camera') },
-    { key: 'library', label: 'Choose from gallery', icon: 'image', color: colors.teal, bg: colors.tealSoft, run: () => onPick('library') },
+  const options: { label: string; icon: keyof typeof Feather.glyphMap; danger?: boolean; run: () => void }[] = [
+    { label: 'Take photo', icon: 'camera', run: () => onPick('camera') },
+    { label: 'Choose from gallery', icon: 'image', run: () => onPick('library') },
   ];
-  if (onRemove) {
-    options.push({ key: 'remove', label: 'Remove image', icon: 'trash-2', color: colors.danger, bg: colors.dangerSoft, run: onRemove });
-  }
+  if (onRemove) options.push({ label: 'Remove image', icon: 'trash-2', danger: true, run: onRemove });
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} onPress={onClose} />
-      <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 20 }]}>
-        <View style={[styles.handle, { backgroundColor: colors.border }]} />
-        <AppText size={18} weight="bold" style={{ marginBottom: 10 }}>
-          {title}
-        </AppText>
-        {options.map((o) => (
-          <Pressable
-            key={o.key}
-            onPress={() => {
-              onClose();
-              // Let the sheet close before the system picker opens.
-              setTimeout(o.run, 250);
-            }}
-            style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surfaceAlt }]}
-            accessibilityRole="button"
-          >
-            <IconTile icon={o.icon} color={o.color} background={o.bg} size={42} />
-            <AppText size={15} weight="semibold" style={{ marginLeft: 14 }} color={o.key === 'remove' ? colors.danger : undefined}>
-              {o.label}
-            </AppText>
-          </Pressable>
-        ))}
-      </View>
-    </Modal>
+    <Sheet visible={visible} title={title} onClose={onClose}>
+      {options.map((o) => (
+        <Pressable
+          key={o.label}
+          onPress={() => {
+            onClose();
+            // Let the sheet close before the system picker opens.
+            setTimeout(o.run, 250);
+          }}
+          style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surfaceAlt }]}
+          accessibilityRole="button"
+        >
+          <IconTile
+            icon={o.icon}
+            color={o.danger ? colors.danger : colors.text}
+            background={o.danger ? colors.dangerSoft : colors.surfaceAlt}
+            size={44}
+          />
+          <AppText size={15} weight="semibold" style={{ marginLeft: 14 }} tone={o.danger ? 'danger' : 'default'}>
+            {o.label}
+          </AppText>
+        </Pressable>
+      ))}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 14 },
-  item: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 6, borderRadius: 14 },
+  item: { flexDirection: 'row', alignItems: 'center', padding: 8, marginHorizontal: -8, borderRadius: radius.md },
 });

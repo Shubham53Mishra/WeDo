@@ -1,6 +1,8 @@
 import { Stack } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
 
+export const unstable_settings = { anchor: 'welcome' };
+
 export default function AuthLayout() {
   const { colors } = useTheme();
   return (

@@ -1,24 +1,24 @@
-import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { TaskItem } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Header } from '@/components/ui/Header';
+import { Header, IconButton, SectionTitle } from '@/components/ui/Header';
 import { EmptyState, ErrorBanner, LoadingView } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { useUser } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
-import { tasksApi } from '@/services/data';
+import { useNow } from '@/hooks/useNow';
+import { toggleTask } from '@/services/taskActions';
 import { accentColor } from '@/theme/colors';
-import { radius } from '@/theme/typography';
+import { MAX_CONTENT_WIDTH, radius } from '@/theme/typography';
 import {
   addDays,
   formatDuration,
   formatTime,
+  formatLongDate,
   isSameDay,
   MONTHS,
   startOfDay,
@@ -31,7 +31,8 @@ export default function Calendar() {
   const { colors } = useTheme();
   const { uid } = useUser();
   const { events, tasks, loading, error } = useData();
-  const [selected, setSelected] = useState(startOfDay(Date.now()));
+  const now = useNow();
+  const [selected, setSelected] = useState(() => startOfDay(now));
   const weekStart = startOfWeek(selected);
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
@@ -42,77 +43,74 @@ export default function Calendar() {
   const dayTasks = useMemo(() => tasksForDay(tasks, selected), [tasks, selected]);
   const hasItems = (d: Date) => events.some((e) => isSameDay(e.startAt, d)) || tasks.some((t) => isSameDay(t.dueAt, d));
 
+  const isToday = isSameDay(selected, now);
+  const shown = [
+    dayEvents.length && `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`,
+    dayTasks.length && `${dayTasks.length} ${dayTasks.length === 1 ? 'task' : 'tasks'}`,
+  ].filter(Boolean);
+
   return (
     <Screen
       withTabBar
       footer={
-        <View style={{ position: 'absolute', left: 20, right: 20, bottom: 104 }}>
+        <View style={styles.footer}>
           <Button
-            title="Add Event"
+            title="Add event"
             icon="plus"
-            onPress={() => router.push({ pathname: '/event/[id]', params: { id: 'new', date: String(selected.getTime()) } })}
+            onPress={() =>
+              router.push({ pathname: '/event/[id]', params: { id: 'new', date: String(selected.getTime()) } })
+            }
           />
         </View>
       }
-      contentStyle={{ paddingBottom: 190 }}
     >
       <Header
-        title="Calendar"
+        title={MONTHS[selected.getMonth()]}
         large
+        subtitle={String(selected.getFullYear())}
         right={
-          !isSameDay(selected, Date.now()) ? (
-            <Pressable onPress={() => setSelected(startOfDay(Date.now()))} hitSlop={8}>
-              <AppText weight="semibold" size={13} tone="primary">
-                Today
-              </AppText>
-            </Pressable>
-          ) : undefined
+          <View style={styles.nav}>
+            {!isToday && (
+              <Pressable onPress={() => setSelected(startOfDay(now))} hitSlop={8} accessibilityRole="button">
+                <AppText size={16} weight="bold" tone="primary">
+                  Today
+                </AppText>
+              </Pressable>
+            )}
+            <IconButton icon="chevron-left" label="Previous week" onPress={() => setSelected(addDays(selected, -7))} />
+            <IconButton icon="chevron-right" label="Next week" onPress={() => setSelected(addDays(selected, 7))} />
+          </View>
         }
       />
-
-      <View style={styles.monthRow}>
-        <Pressable onPress={() => setSelected(addDays(selected, -7))} hitSlop={12} accessibilityLabel="Previous week">
-          <Feather name="chevron-left" size={22} color={colors.text} />
-        </Pressable>
-        <AppText weight="semibold" size={15}>
-          {MONTHS[selected.getMonth()]} {selected.getFullYear()}
-        </AppText>
-        <Pressable onPress={() => setSelected(addDays(selected, 7))} hitSlop={12} accessibilityLabel="Next week">
-          <Feather name="chevron-right" size={22} color={colors.text} />
-        </Pressable>
-      </View>
 
       <View style={styles.week}>
         {week.map((d, i) => {
           const sel = isSameDay(d, selected);
-          const today = isSameDay(d, Date.now());
           return (
             <Pressable
               key={i}
               onPress={() => setSelected(d)}
-              style={[
-                styles.day,
-                sel && {
-                  backgroundColor: colors.primary,
-                  shadowColor: colors.primary,
-                  shadowOpacity: 0.35,
-                  shadowRadius: 10,
-                  shadowOffset: { width: 0, height: 6 },
-                  elevation: 5,
-                },
-              ]}
+              style={[styles.day, sel && { backgroundColor: colors.ink }]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sel }}
               accessibilityLabel={d.toDateString()}
             >
-              <AppText size={11.5} color={sel ? '#fff' : colors.textSecondary}>
+              <AppText size={13} color={sel ? colors.onInk : colors.textSecondary} maxFontSizeMultiplier={1.1}>
                 {WEEKDAYS_SHORT[i]}
               </AppText>
-              <AppText size={17} weight="bold" color={sel ? '#fff' : today ? colors.primary : colors.text} style={{ marginTop: 6 }}>
+              <AppText
+                size={20}
+                weight="bold"
+                color={sel ? colors.onInk : isSameDay(d, now) ? colors.primary : colors.text}
+                maxFontSizeMultiplier={1.1}
+                style={{ marginTop: 6 }}
+              >
                 {d.getDate()}
               </AppText>
               <View
                 style={[
                   styles.marker,
-                  { backgroundColor: hasItems(d) ? (sel ? '#fff' : colors.primary) : 'transparent' },
+                  { backgroundColor: !hasItems(d) ? 'transparent' : sel ? colors.onInk : colors.panel },
                 ]}
               />
             </Pressable>
@@ -122,54 +120,58 @@ export default function Calendar() {
 
       <ErrorBanner message={error} />
 
+      <AppText size={20} weight="bold" accessibilityRole="header">
+        {isToday ? 'Today' : formatLongDate(selected)}
+      </AppText>
+      {shown.length > 0 && (
+        <AppText size={15} tone="secondary" style={{ marginBottom: 16 }}>
+          {shown.join(', ')}
+        </AppText>
+      )}
+
       {loading.events ? (
         <LoadingView label="Loading events…" />
-      ) : dayEvents.length === 0 ? (
-        <EmptyState icon="calendar" title="No events" message="Nothing scheduled for this day." />
+      ) : dayEvents.length === 0 && dayTasks.length === 0 ? (
+        <EmptyState icon="calendar" title="Nothing planned" message="Add an event, or pick another day." />
       ) : (
         dayEvents.map((e) => {
           const c = accentColor(colors, e.color);
           return (
-            <View key={e.id} style={styles.slot}>
-              <AppText size={11.5} tone="secondary" style={styles.time}>
-                {formatTime(e.startAt)}
-              </AppText>
-              <Pressable
-                onPress={() => router.push({ pathname: '/event/[id]', params: { id: e.id } })}
-                style={({ pressed }) => [
-                  styles.event,
-                  { backgroundColor: c.soft, borderLeftColor: c.solid, opacity: pressed ? 0.8 : 1 },
-                ]}
-              >
-                <AppText weight="semibold" size={14} numberOfLines={1}>
+            <Pressable
+              key={e.id}
+              onPress={() => router.push({ pathname: '/event/[id]', params: { id: e.id } })}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.event, { backgroundColor: c.soft, opacity: pressed ? 0.7 : 1 }]}
+            >
+              <View style={[styles.eventBar, { backgroundColor: c.solid }]} />
+              <View style={{ flex: 1 }}>
+                <AppText weight="bold" size={17} numberOfLines={2}>
                   {e.title}
                 </AppText>
-                <AppText size={12} tone="secondary" style={{ marginTop: 3 }}>
+                <AppText size={14} tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
                   {formatDuration(e.durationMins)}
-                  {e.location ? ` • ${e.location}` : ''}
+                  {e.location ? `, ${e.location}` : ''}
                 </AppText>
-              </Pressable>
-            </View>
+              </View>
+              <AppText size={15} weight="semibold">
+                {formatTime(e.startAt)}
+              </AppText>
+            </Pressable>
           );
         })
       )}
 
       {dayTasks.length > 0 && (
         <>
-          <AppText weight="semibold" size={16} style={{ marginTop: 14, marginBottom: 10 }}>
-            Tasks due
-          </AppText>
-          <Card style={{ paddingVertical: 6 }}>
-            {dayTasks.map((t) => (
-              <TaskItem
-                key={t.id}
-                task={t}
-                variant="row"
-                onToggle={() => tasksApi.setCompleted(uid, t.id, !t.completed)}
-                onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}
-              />
-            ))}
-          </Card>
+          <SectionTitle title="Tasks due" />
+          {dayTasks.map((t) => (
+            <TaskItem
+              key={t.id}
+              task={t}
+              onToggle={() => toggleTask(uid, t)}
+              onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}
+            />
+          ))}
         </>
       )}
     </Screen>
@@ -177,11 +179,25 @@ export default function Calendar() {
 }
 
 const styles = StyleSheet.create({
-  monthRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, paddingHorizontal: 4 },
-  week: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 22 },
-  day: { width: '13.2%', alignItems: 'center', paddingVertical: 10, borderRadius: radius.md },
-  marker: { width: 5, height: 5, borderRadius: 3, marginTop: 6 },
-  slot: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 14 },
-  time: { width: 70, marginTop: 4 },
-  event: { flex: 1, borderLeftWidth: 4, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14 },
+  nav: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: -10 },
+  week: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: -6, marginBottom: 32 },
+  day: { width: '13.6%', alignItems: 'center', paddingVertical: 12, borderRadius: radius.md },
+  marker: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
+  event: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    borderRadius: radius.lg,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+  },
+  eventBar: { alignSelf: 'stretch', width: 4, borderRadius: 2 },
+  footer: {
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+  },
 });

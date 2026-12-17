@@ -1,6 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
-import { radius } from '@/theme/typography';
 import { AppText } from './AppText';
 
 interface Option<T extends string> {
@@ -8,8 +7,8 @@ interface Option<T extends string> {
   label: string;
 }
 
-/** Pill-shaped filter chips (filled when active), as used on Tasks and Analytics. */
-export function PillTabs<T extends string>({
+/** Underlined filter tabs, used on Tasks and Analytics. */
+export function FilterTabs<T extends string>({
   options,
   value,
   onChange,
@@ -28,23 +27,10 @@ export function PillTabs<T extends string>({
         key={o.key}
         onPress={() => onChange(o.key)}
         accessibilityRole="tab"
-        accessibilityState={{ selected: active }}
-        style={[
-          styles.pill,
-          active
-            ? {
-                backgroundColor: colors.primary,
-                borderColor: colors.primary,
-                shadowColor: colors.primary,
-                shadowOpacity: 0.3,
-                shadowRadius: 8,
-                shadowOffset: { width: 0, height: 4 },
-                elevation: 3,
-              }
-            : { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
+        aria-selected={active}
+        style={[styles.tab, { borderBottomColor: active ? colors.panel : 'transparent' }]}
       >
-        <AppText size={13} weight={active ? 'semibold' : 'medium'} color={active ? '#fff' : colors.textSecondary}>
+        <AppText size={16} weight={active ? 'semibold' : 'medium'} color={active ? colors.text : colors.textMuted}>
           {o.label}
         </AppText>
       </Pressable>
@@ -52,21 +38,15 @@ export function PillTabs<T extends string>({
   });
   if (scroll) {
     return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {items}
       </ScrollView>
     );
   }
-  return <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>{items}</View>;
+  return <View style={styles.row}>{items}</View>;
 }
 
 const styles = StyleSheet.create({
-  pill: {
-    paddingHorizontal: 16,
-    height: 36,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  row: { flexDirection: 'row', gap: 22 },
+  tab: { height: 44, justifyContent: 'center', borderBottomWidth: 3 },
 });

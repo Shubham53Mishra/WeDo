@@ -15,13 +15,13 @@ export function ConfigMissing() {
     >
       <IconTile icon="alert-triangle" color={c.orange} background={c.orangeSoft} size={56} />
       <AppText size={24} weight="bold" style={{ marginTop: 20 }}>
-        Firebase isn't configured
+        Firebase isn&apos;t configured
       </AppText>
       <AppText tone="secondary" style={{ marginTop: 8 }}>
-        Copy .env.example to .env in the project root, fill in your Firebase web app config, then restart Expo
-        with "npx expo start --clear".
+        Copy .env.example to .env in the project root, fill in your Firebase web app config, then restart Expo with
+        &quot;npx expo start --clear&quot;.
       </AppText>
-      <View style={{ marginTop: 20, padding: 16, borderRadius: 16, backgroundColor: c.surface }}>
+      <View style={{ marginTop: 20, padding: 16, borderRadius: 16, backgroundColor: c.surfaceAlt }}>
         <AppText weight="semibold" style={{ marginBottom: 8 }}>
           Missing values
         </AppText>

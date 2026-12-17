@@ -3,14 +3,13 @@ import { Alert, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Header } from '@/components/ui/Header';
-import { ErrorBanner } from '@/components/ui/States';
+import { ErrorBanner, SuccessBanner } from '@/components/ui/States';
 import { Screen } from '@/components/ui/Screen';
 import { TextField } from '@/components/ui/TextField';
 import { useUser } from '@/context/AuthContext';
 import { ImageSourceSheet } from '@/components/ImageSourceSheet';
-import { ProgressBar } from '@/components/charts/ProgressRing';
+import { ProgressBar } from '@/components/charts/ProgressBar';
 import { useTheme } from '@/context/ThemeContext';
 import { pickImage, type ImageSource } from '@/services/images';
 import {
@@ -21,6 +20,9 @@ import {
   updateAvatar,
   updateName,
 } from '@/services/users';
+import { MAX_NAME, MIN_PASSWORD } from '@/utils/validation';
+
+type Section = 'profile' | 'password' | 'delete';
 
 export default function Settings() {
   const { user, profile } = useUser();
@@ -35,18 +37,23 @@ export default function Settings() {
   const [changing, setChanging] = useState(false);
   const [deletePw, setDeletePw] = useState('');
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ section: Section; ok: boolean; text: string } | null>(null);
 
-  const run = async (fn: () => Promise<unknown>, setBusy: (b: boolean) => void, success?: string) => {
-    setError(null);
-    setNotice(null);
+  const fail = (section: Section, text: string) => setStatus({ section, ok: false, text });
+  /** Results appear inside the section they belong to, so they're visible without scrolling up. */
+  const statusFor = (section: Section) => {
+    if (status?.section !== section) return null;
+    return status.ok ? <SuccessBanner message={status.text} /> : <ErrorBanner message={status.text} />;
+  };
+
+  const run = async (section: Section, fn: () => Promise<unknown>, setBusy: (b: boolean) => void, success?: string) => {
+    setStatus(null);
     setBusy(true);
     try {
       await fn();
-      if (success) setNotice(success);
+      if (success) setStatus({ section, ok: true, text: success });
     } catch (e) {
-      setError(authErrorMessage(e));
+      fail(section, authErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -55,25 +62,17 @@ export default function Settings() {
   return (
     <Screen>
       <Header title="Settings" back />
-      <ErrorBanner message={error} />
-      {notice && (
-        <AppText tone="success" weight="medium" style={{ marginBottom: 12 }}>
-          ✓ {notice}
-        </AppText>
-      )}
-
-      <Card style={{ marginBottom: 16 }}>
-        <AppText weight="semibold" size={15} style={{ marginBottom: 14 }}>
+      <View style={{ marginBottom: 48 }}>
+        <AppText weight="bold" size={22} accessibilityRole="header" style={{ marginBottom: 16 }}>
           Profile
         </AppText>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
-          <Avatar uri={profile?.photoURL} name={profile?.name} size={60} />
+          <Avatar uri={profile?.photoURL} name={profile?.name} size={72} />
           <Button
             title="Change photo"
             variant="soft"
-            icon="camera"
             loading={uploading}
-            style={{ marginLeft: 16, height: 42, flex: 1 }}
+            style={{ marginLeft: 16, height: 48, flex: 1 }}
             onPress={() => setPhotoSheet(true)}
           />
         </View>
@@ -82,7 +81,7 @@ export default function Settings() {
             <AppText size={12} tone="secondary" style={{ marginBottom: 6 }}>
               Uploading photo… {Math.round(progress * 100)}%
             </AppText>
-            <ProgressBar ratio={progress} color={colors.primary} />
+            <ProgressBar ratio={progress} color={colors.panel} />
           </View>
         )}
         <ImageSourceSheet
@@ -91,6 +90,7 @@ export default function Settings() {
           onClose={() => setPhotoSheet(false)}
           onPick={(source: ImageSource) =>
             run(
+              'profile',
               async () => {
                 const picked = await pickImage(source, [1, 1]);
                 if (!picked) return;
@@ -104,33 +104,47 @@ export default function Settings() {
               'Photo updated',
             )
           }
-          onRemove={profile?.photoURL ? () => run(() => removeAvatar(user), setUploading, 'Photo removed') : undefined}
+          onRemove={
+            profile?.photoURL
+              ? () => run('profile', () => removeAvatar(user), setUploading, 'Photo removed')
+              : undefined
+          }
         />
-        <TextField label="Name" icon="user" value={name} onChangeText={setName} />
-        <TextField label="Email" icon="mail" value={user.email ?? ''} editable={false} />
+        <TextField label="Name" value={name} maxLength={MAX_NAME} onChangeText={setName} />
+        <TextField label="Email" value={user.email ?? ''} editable={false} />
+        {statusFor('profile')}
         <Button
-          title="Save Profile"
+          title="Save profile"
           loading={savingName}
           onPress={() => {
-            if (!name.trim()) return setError('Name cannot be empty.');
-            run(() => updateName(user, name), setSavingName, 'Profile updated');
+            if (!name.trim()) return fail('profile', 'Name cannot be empty.');
+            run('profile', () => updateName(user, name), setSavingName, 'Profile updated');
           }}
         />
-      </Card>
+      </View>
 
-      <Card style={{ marginBottom: 16 }}>
-        <AppText weight="semibold" size={15} style={{ marginBottom: 14 }}>
+      <View style={{ marginBottom: 48 }}>
+        <AppText weight="bold" size={22} accessibilityRole="header" style={{ marginBottom: 16 }}>
           Change password
         </AppText>
-        <TextField label="Current password" icon="lock" secure value={current} onChangeText={setCurrent} />
-        <TextField label="New password" icon="lock" secure value={next} onChangeText={setNext} />
+        <TextField
+          label="Current password"
+          autoComplete="current-password"
+          secure
+          value={current}
+          onChangeText={setCurrent}
+        />
+        <TextField label="New password" autoComplete="new-password" secure value={next} onChangeText={setNext} />
+        {statusFor('password')}
         <Button
-          title="Update Password"
-          variant="navy"
+          title="Update password"
           loading={changing}
           onPress={() => {
-            if (next.length < 6) return setError('New password should be at least 6 characters.');
+            if (!current) return fail('password', 'Enter your current password.');
+            if (next.length < MIN_PASSWORD)
+              return fail('password', `Use at least ${MIN_PASSWORD} characters for the new password.`);
             run(
+              'password',
               async () => {
                 await changePassword(user, current, next);
                 setCurrent('');
@@ -141,29 +155,35 @@ export default function Settings() {
             );
           }}
         />
-      </Card>
+      </View>
 
-      <Card>
-        <AppText weight="semibold" size={15} tone="danger">
+      <View>
+        <AppText weight="bold" size={22} tone="danger" accessibilityRole="header">
           Delete account
         </AppText>
-        <AppText size={12.5} tone="secondary" style={{ marginTop: 4, marginBottom: 14 }}>
+        <AppText size={15} tone="secondary" style={{ marginTop: 4, marginBottom: 18 }}>
           Permanently deletes your account, tasks, events, goals, notes and uploaded images.
         </AppText>
-        <TextField label="Confirm with your password" icon="lock" secure value={deletePw} onChangeText={setDeletePw} />
+        <TextField label="Confirm with your password" secure value={deletePw} onChangeText={setDeletePw} />
+        {statusFor('delete')}
         <Button
-          title="Delete Account"
+          title="Delete account"
           variant="danger"
           icon="trash-2"
           loading={deleting}
-          onPress={() =>
+          onPress={() => {
+            if (!deletePw) return fail('delete', 'Enter your password to confirm.');
             Alert.alert('Delete account', 'This cannot be undone. Continue?', [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive', onPress: () => run(() => deleteAccount(user, deletePw), setDeleting) },
-            ])
-          }
+              {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: () => run('delete', () => deleteAccount(user, deletePw), setDeleting),
+              },
+            ]);
+          }}
         />
-      </Card>
+      </View>
     </Screen>
   );
 }

@@ -44,12 +44,19 @@ export function formatTime(d: Date | number) {
   const m = x.getMinutes();
   const ampm = h >= 12 ? 'PM' : 'AM';
   h = h % 12 || 12;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+  return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
 export function formatShortDate(d: Date | number) {
   const x = new Date(d);
   return `${SHORT_MONTHS[x.getMonth()]} ${x.getDate()}, ${x.getFullYear()}`;
+}
+
+/** "Thursday, December 17" */
+export function formatLongDate(d: Date | number = Date.now()) {
+  const x = new Date(d);
+  const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][x.getDay()];
+  return `${weekday}, ${MONTHS[x.getMonth()]} ${x.getDate()}`;
 }
 
 /** "Today", "Tomorrow", "Yesterday" or "Apr 22". */
@@ -65,9 +72,9 @@ export function relativeDay(d: Date | number) {
 
 export function greeting(now = new Date()) {
   const h = now.getHours();
-  if (h < 12) return 'Good Morning,';
-  if (h < 17) return 'Good Afternoon,';
-  return 'Good Evening,';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
 }
 
 export function formatDuration(mins: number) {

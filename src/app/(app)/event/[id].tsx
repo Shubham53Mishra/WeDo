@@ -11,7 +11,6 @@ import { Screen } from '@/components/ui/Screen';
 import { TextField } from '@/components/ui/TextField';
 import { useUser } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
-import { useTheme } from '@/context/ThemeContext';
 import { eventsApi } from '@/services/data';
 import { authErrorMessage } from '@/services/users';
 import type { CalendarEvent } from '@/types';
@@ -42,7 +41,6 @@ const DURATIONS = [
 const PLACES = ['Zoom', 'Office', 'Google Meet', 'Home'];
 
 function EventForm({ event, initialDate }: { event?: CalendarEvent; initialDate?: number }) {
-  const { colors } = useTheme();
   const { uid } = useUser();
   const initialStart = (() => {
     if (event) return event.startAt;
@@ -102,13 +100,13 @@ function EventForm({ event, initialDate }: { event?: CalendarEvent; initialDate?
   return (
     <Screen>
       <Header
-        title={event ? 'Edit Event' : 'Add Event'}
+        title={event ? 'Edit event' : 'New event'}
         back
-        right={event ? <IconButton icon="trash-2" label="Delete event" color={colors.danger} onPress={remove} /> : undefined}
+        right={event ? <IconButton icon="trash-2" label="Delete event" onPress={remove} /> : undefined}
       />
       <ErrorBanner message={error} />
-      <TextField label="Title" placeholder="e.g. Design Review" value={title} onChangeText={setTitle} icon="edit-3" />
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <TextField label="Title" placeholder="e.g. Design Review" value={title} onChangeText={setTitle} maxLength={200} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <DateTimeField label="Date" mode="date" value={start} onChange={(v) => merge(v, 'date')} />
         <DateTimeField label="Start time" mode="time" value={start} onChange={(v) => merge(v, 'time')} />
       </View>
@@ -119,12 +117,23 @@ function EventForm({ event, initialDate }: { event?: CalendarEvent; initialDate?
         onChange={setLocation}
         options={PLACES.map((p) => ({ key: p, label: p }))}
       />
-      <TextField placeholder="Or type a location" value={location} onChangeText={setLocation} icon="map-pin" />
-      <AppText size={13} weight="medium" tone="secondary" style={{ marginBottom: 10 }}>
+      <TextField
+        placeholder="Or type a location"
+        value={location}
+        onChangeText={setLocation}
+        icon="map-pin"
+        maxLength={200}
+      />
+      <AppText size={14} weight="semibold" style={{ marginBottom: 10 }}>
         Colour
       </AppText>
       <ColorPicker value={color} onChange={setColor} />
-      <Button title={event ? 'Save Changes' : 'Add Event'} icon={event ? undefined : 'plus'} onPress={submit} loading={saving} style={{ marginTop: 28 }} />
+      <Button
+        title={event ? 'Save changes' : 'Add event'}
+        onPress={submit}
+        loading={saving}
+        style={{ marginTop: 28 }}
+      />
     </Screen>
   );
 }

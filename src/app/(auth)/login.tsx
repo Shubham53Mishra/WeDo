@@ -1,22 +1,29 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { AuthShell } from '@/components/AuthShell';
+import { useRef, useState } from 'react';
+import { Keyboard, Pressable, type TextInputInstance } from 'react-native';
+import { AuthShell, AuthSwitch } from '@/components/AuthShell';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/States';
 import { TextField } from '@/components/ui/TextField';
 import { authErrorMessage, signIn } from '@/services/users';
+import { emailError } from '@/utils/validation';
 
 export default function Login() {
+  const passwordRef = useRef<TextInputInstance>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fields, setFields] = useState<{ email?: string | null; password?: string | null }>({});
 
   const submit = async () => {
-    if (!email.trim() || !password) return setError('Please enter your email and password.');
+    if (loading) return;
+    const invalid = { email: emailError(email), password: password ? null : 'Enter your password.' };
+    setFields(invalid);
     setError(null);
+    if (invalid.email || invalid.password) return;
+    Keyboard.dismiss();
     setLoading(true);
     try {
       await signIn(email, password);
@@ -29,51 +36,58 @@ export default function Login() {
 
   return (
     <AuthShell
-      title="Welcome"
-      highlight="Back"
-      subtitle="Log in to keep your tasks and goals on track."
-      footer={
-        <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 20 }}>
-          <AppText size={13} tone="secondary">
-            Don't have an account?{' '}
-          </AppText>
-          <Pressable onPress={() => router.replace('/signup')} hitSlop={8}>
-            <AppText size={13} weight="semibold" tone="primary">
-              Sign Up
-            </AppText>
-          </Pressable>
-        </View>
-      }
+      title="Welcome back"
+      subtitle="Log in to pick up where you left off."
+      footer={<AuthSwitch prompt="Don't have an account?" action="Sign up" onPress={() => router.replace('/signup')} />}
     >
       <ErrorBanner message={error} />
       <TextField
         label="Email"
-        icon="mail"
         placeholder="you@example.com"
         keyboardType="email-address"
         autoCapitalize="none"
+        autoCorrect={false}
         autoComplete="email"
+        textContentType="username"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(v) => {
+          setEmail(v);
+          setFields((f) => ({ ...f, email: null }));
+        }}
+        error={fields.email}
+        editable={!loading}
         returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
       <TextField
+        ref={passwordRef}
         label="Password"
-        icon="lock"
         placeholder="Your password"
         secure
+        autoComplete="current-password"
+        textContentType="password"
         value={password}
-        onChangeText={setPassword}
-        autoComplete="password"
+        onChangeText={(v) => {
+          setPassword(v);
+          setFields((f) => ({ ...f, password: null }));
+        }}
+        error={fields.password}
+        editable={!loading}
         returnKeyType="go"
         onSubmitEditing={submit}
       />
-      <Pressable onPress={() => router.push('/forgot-password')} style={{ alignSelf: 'flex-end', marginBottom: 20 }} hitSlop={8}>
-        <AppText size={13} weight="semibold" tone="primary">
+      <Pressable
+        onPress={() => router.push('/forgot-password')}
+        style={{ alignSelf: 'flex-end', marginBottom: 24 }}
+        hitSlop={12}
+        accessibilityRole="link"
+      >
+        <AppText weight="medium" tone="primary">
           Forgot password?
         </AppText>
       </Pressable>
-      <Button title="Log In" variant="navy" iconRight="arrow-right" onPress={submit} loading={loading} />
+      <Button title="Log in" onPress={submit} loading={loading} />
     </AuthShell>
   );
 }

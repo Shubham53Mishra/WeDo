@@ -4,7 +4,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { radius } from '@/theme/typography';
 import { AppText } from './AppText';
 
-type Variant = 'primary' | 'navy' | 'soft' | 'danger' | 'ghost';
+type Variant = 'primary' | 'soft' | 'danger' | 'onPanel' | 'ghost';
 
 interface Props {
   title: string;
@@ -13,25 +13,17 @@ interface Props {
   loading?: boolean;
   disabled?: boolean;
   icon?: keyof typeof Feather.glyphMap;
-  iconRight?: keyof typeof Feather.glyphMap;
   style?: StyleProp<ViewStyle>;
 }
 
-export function Button({ title, onPress, variant = 'primary', loading, disabled, icon, iconRight, style }: Props) {
+export function Button({ title, onPress, variant = 'primary', loading, disabled, icon, style }: Props) {
   const { colors } = useTheme();
-  const bg = {
-    primary: colors.primary,
-    navy: colors.navy,
-    soft: colors.surfaceAlt,
-    danger: colors.dangerSoft,
-    ghost: 'transparent',
-  }[variant];
-  const fg = {
-    primary: '#FFFFFF',
-    navy: '#FFFFFF',
-    soft: colors.text,
-    danger: colors.danger,
-    ghost: colors.primary,
+  const { bg, fg } = {
+    primary: { bg: colors.ink, fg: colors.onInk },
+    soft: { bg: colors.surfaceAlt, fg: colors.text },
+    danger: { bg: colors.dangerSoft, fg: colors.danger },
+    onPanel: { bg: colors.onPanel, fg: '#FFFFFF' },
+    ghost: { bg: 'transparent', fg: colors.onPanel },
   }[variant];
   const isDisabled = disabled || loading;
   return (
@@ -39,16 +31,11 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
       style={({ pressed }) => [
         styles.base,
-        { backgroundColor: bg, opacity: isDisabled ? 0.6 : pressed ? 0.88 : 1 },
-        variant === 'primary' && {
-          shadowColor: colors.primary,
-          shadowOpacity: 0.3,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 4,
-        },
+        { backgroundColor: bg, opacity: isDisabled ? 0.55 : pressed ? 0.8 : 1 },
         style,
       ]}
     >
@@ -56,11 +43,10 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
         <ActivityIndicator color={fg} />
       ) : (
         <View style={styles.row}>
-          {icon && <Feather name={icon} size={16} color={fg} style={{ marginRight: 8 }} />}
-          <AppText weight="semibold" size={15} color={fg}>
+          {icon && <Feather name={icon} size={17} color={fg} style={{ marginRight: 8 }} />}
+          <AppText weight="semibold" size={17} color={fg} numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
           </AppText>
-          {iconRight && <Feather name={iconRight} size={16} color={fg} style={{ marginLeft: 8 }} />}
         </View>
       )}
     </Pressable>
@@ -69,11 +55,11 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
 
 const styles = StyleSheet.create({
   base: {
-    height: 52,
-    borderRadius: radius.pill,
+    height: 54,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
   },
   row: { flexDirection: 'row', alignItems: 'center' },
 });

@@ -1,20 +1,23 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   View,
+  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
+import { MAX_CONTENT_WIDTH } from '@/theme/typography';
+import { StatusStrip } from './StatusStrip';
 
 interface Props {
   children: ReactNode;
   scroll?: boolean;
-  /** Extra bottom padding so content clears the floating tab bar. */
+  /** Set on tab screens: the tab bar below already covers the bottom safe area. */
   withTabBar?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   background?: string;
@@ -22,6 +25,7 @@ interface Props {
   refreshing?: boolean;
   onRefresh?: () => void;
   footer?: ReactNode;
+  scrollRef?: Ref<ScrollViewInstance>;
 }
 
 export function Screen({
@@ -34,20 +38,23 @@ export function Screen({
   refreshing,
   onRefresh,
   footer,
+  scrollRef,
 }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const paddingTop = edges.top ? insets.top + 8 : 0;
-  const paddingBottom = (withTabBar ? 110 : 24) + (withTabBar ? 0 : insets.bottom);
+  const paddingBottom = 32 + (withTabBar ? 0 : insets.bottom);
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: background ?? colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={{ flex: 1, overflow: 'hidden', backgroundColor: background ?? colors.background }}
+      // Android is edge-to-edge, so the window no longer resizes for the keyboard by itself.
+      behavior="padding"
     >
       {scroll ? (
         <ScrollView
-          contentContainerStyle={[{ paddingTop, paddingBottom, paddingHorizontal: 20 }, contentStyle]}
+          ref={scrollRef}
+          contentContainerStyle={[{ paddingTop, paddingBottom, paddingHorizontal: 24 }, styles.content, contentStyle]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -59,9 +66,14 @@ export function Screen({
           {children}
         </ScrollView>
       ) : (
-        <View style={[{ flex: 1, paddingTop, paddingHorizontal: 20 }, contentStyle]}>{children}</View>
+        <View style={[{ flex: 1, paddingTop, paddingHorizontal: 24 }, styles.content, contentStyle]}>{children}</View>
       )}
       {footer}
+      <StatusStrip />
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
+});

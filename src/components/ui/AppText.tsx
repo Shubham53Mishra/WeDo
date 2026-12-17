@@ -28,18 +28,20 @@ export function AppText({
     secondary: colors.textSecondary,
     muted: colors.textMuted,
     primary: colors.primary,
-    inverse: colors.onNavy,
+    inverse: colors.onInk,
     danger: colors.danger,
     success: colors.success,
   }[tone];
   return (
     <Text
+      maxFontSizeMultiplier={1.4}
       {...rest}
       style={[
         {
           fontFamily: fonts[weight],
           fontSize: size,
-          lineHeight: Math.round(size * 1.35),
+          lineHeight: Math.round(size * (size >= 32 ? 1.08 : size >= 20 ? 1.25 : 1.45)),
+          letterSpacing: size >= 32 ? -1 : size >= 20 ? -0.4 : 0,
           color: color ?? toneColor,
           textAlign: align,
         },

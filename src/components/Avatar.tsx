@@ -2,17 +2,7 @@ import { Image, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import { AppText } from './ui/AppText';
 
-export function Avatar({
-  uri,
-  name,
-  size = 40,
-  borderColor,
-}: {
-  uri?: string | null;
-  name?: string | null;
-  size?: number;
-  borderColor?: string;
-}) {
+export function Avatar({ uri, name, size = 40 }: { uri?: string | null; name?: string | null; size?: number }) {
   const { colors } = useTheme();
   const initials = (name ?? '?')
     .split(' ')
@@ -20,25 +10,26 @@ export function Avatar({
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase())
     .join('');
-  const ring = borderColor ? { borderWidth: Math.max(2, size * 0.04), borderColor } : null;
   if (uri) {
-    return <Image source={{ uri }} style={[{ width: size, height: size, borderRadius: size / 2 }, ring]} />;
+    return (
+      <Image
+        source={{ uri }}
+        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceAlt }}
+      />
+    );
   }
   return (
     <View
-      style={[
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: colors.primarySoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        },
-        ring,
-      ]}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: colors.surfaceAlt,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
-      <AppText weight="bold" size={size * 0.36} tone="primary">
+      <AppText weight="semibold" size={size * 0.36}>
         {initials || '?'}
       </AppText>
     </View>

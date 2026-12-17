@@ -18,7 +18,20 @@ import { deleteAllMyImages, deleteImageQuietly, uploadImage, type PickedImage } 
 
 const profileRef = (uid: string) => doc(firestore(), 'users', uid);
 
+/** Set while an account is being created, so ensureProfile doesn't write the same document at the same time. */
+let pendingSignUp: Promise<unknown> | null = null;
+
 export async function signUp(name: string, email: string, password: string) {
+  const creation = createAccount(name, email, password);
+  pendingSignUp = creation.catch(() => undefined);
+  try {
+    return await creation;
+  } finally {
+    pendingSignUp = null;
+  }
+}
+
+async function createAccount(name: string, email: string, password: string) {
   const cred = await createUserWithEmailAndPassword(firebaseAuth(), email.trim(), password);
   await updateProfile(cred.user, { displayName: name.trim() });
   await setDoc(profileRef(cred.user.uid), {
@@ -41,6 +54,7 @@ export const logOut = () => signOut(firebaseAuth());
 
 /** Makes sure a profile document exists (e.g. for accounts created in the console). */
 export async function ensureProfile(user: User) {
+  await pendingSignUp;
   const snap = await getDoc(profileRef(user.uid));
   if (!snap.exists()) {
     await setDoc(profileRef(user.uid), {
@@ -138,13 +152,19 @@ export function authErrorMessage(e: unknown): string {
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
       return 'Incorrect email or password.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists.';
     case 'auth/weak-password':
       return 'Password should be at least 6 characters.';
+    case 'auth/missing-password':
+      return 'Please enter your password.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
+    case 'unavailable':
     case 'auth/network-request-failed':
       return 'Network error. Check your internet connection.';
     case 'auth/requires-recent-login':
@@ -152,8 +172,10 @@ export function authErrorMessage(e: unknown): string {
     case 'auth/operation-not-allowed':
       return 'Email/Password sign-in is not enabled in your Firebase project.';
     case 'permission-denied':
-      return 'Permission denied. Check your Firestore/Storage security rules.';
+      return "You don't have permission to do that.";
     default:
+      // Never show raw "Firebase: Error (auth/…)" text.
+      if (code.startsWith('auth/')) return 'Something went wrong. Please try again.';
       return (e as Error)?.message ?? 'Something went wrong. Please try again.';
   }
 }
