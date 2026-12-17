@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import { noteTitle } from '@/services/data';
+import { isProjectTask } from '@/services/projectTasks';
 import type { Task } from '@/types';
 import type { Activity } from '@/utils/activity';
 import { formatTime, SHORT_MONTHS } from '@/utils/date';
@@ -16,6 +17,12 @@ const FIRST = 6;
 
 const ICONS = { created: 'plus', update: 'edit-3', goal: 'target' } as const;
 
+/** Project tasks open in their own form; everything else as before. */
+const taskHref = (task: Task): Href =>
+  isProjectTask(task)
+    ? { pathname: '/projects/task/[id]', params: { id: task.id } }
+    : { pathname: '/task/[id]', params: { id: task.id } };
+
 function details(item: Activity): { title: string; meta: string; href: Href } {
   switch (item.kind) {
     case 'done': {
@@ -23,14 +30,14 @@ function details(item: Activity): { title: string; meta: string; href: Href } {
       return {
         title: item.task.title,
         meta: `Completed, ${category}`,
-        href: { pathname: '/task/[id]', params: { id: item.task.id } },
+        href: taskHref(item.task),
       };
     }
     case 'created':
       return {
         title: item.task.title,
         meta: 'Task added',
-        href: { pathname: '/task/[id]', params: { id: item.task.id } },
+        href: taskHref(item.task),
       };
     case 'update': {
       const d = new Date(item.at);

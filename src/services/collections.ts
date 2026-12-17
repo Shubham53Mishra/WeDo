@@ -61,3 +61,29 @@ export async function deleteAllItems(uid: string, name: SubCollection) {
     await batch.commit();
   }
 }
+
+/* ------------------------- Projects (additions only) ------------------------- */
+
+export type ProjectCollection = 'projects' | 'projectUpdates' | 'projectHistory';
+type AnyCollection = SubCollection | ProjectCollection;
+
+export const ownCollection = (uid: string, name: AnyCollection) => collection(firestore(), 'users', uid, name);
+
+export const ownDoc = (uid: string, name: AnyCollection, id: string) =>
+  doc(firestore(), 'users', uid, name, id);
+
+/** Same as subscribeCollection, for the project collections too. */
+export function subscribeOwn<T>(
+  uid: string,
+  name: AnyCollection,
+  orderField: string,
+  map: (id: string, data: DocumentData) => T,
+  onData: (items: T[]) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(
+    query(ownCollection(uid, name), orderBy(orderField, 'desc')),
+    (snap) => onData(snap.docs.map((d) => map(d.id, d.data({ serverTimestamps: 'estimate' })))),
+    (err) => onError(err),
+  );
+}

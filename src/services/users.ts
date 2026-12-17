@@ -10,10 +10,10 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { firebaseAuth, firestore } from '@/lib/firebase';
 import type { ThemeMode, UserProfile } from '@/types';
-import { deleteAllItems } from './collections';
+import { closeAccount } from './accountClosing';
 import { deleteAllMyImages, deleteImageQuietly, uploadImage, type PickedImage } from './images';
 
 const profileRef = (uid: string) => doc(firestore(), 'users', uid);
@@ -131,15 +131,15 @@ export async function changePassword(user: User, currentPassword: string, newPas
   await updatePassword(user, newPassword);
 }
 
+/**
+ * Deletes the account. Under the account-lock rules the profile becomes a blank closed marker,
+ * so another signed-in device can't save again. Safe to retry after any failure.
+ */
 export async function deleteAccount(user: User, currentPassword: string) {
   await reauthenticate(user, currentPassword);
-  const uid = user.uid;
-  // Remove every Cloudinary image (avatar, task and note images) while we still have a valid token.
-  await deleteAllMyImages();
-  for (const name of ['tasks', 'events', 'goals', 'notes', 'feedback'] as const) {
-    await deleteAllItems(uid, name);
-  }
-  await deleteDoc(profileRef(uid));
+  await closeAccount(firestore(), user.uid, deleteAllMyImages);
+  // Deletion can take a while, so confirm the password again before removing the sign-in.
+  await reauthenticate(user, currentPassword);
   await deleteUser(user);
 }
 

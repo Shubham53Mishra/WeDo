@@ -17,6 +17,8 @@ rules_version = '2';
 //       photoURL and photoPublicId are either both set or both null.
 //   - theme: 'light'|'dark'|'system' (required)
 //   - createdAt: number (required, immutable, recent on create)
+//   - closingAt: timestamp|null (optional; while set, nothing can be created or edited)
+//   A closed account keeps only {createdAt, closingAt, closedAt} for good.
 //
 // Sub-collection: users/{uid}/tasks/{taskId}
 //   - title: string (1-200)          - description: string (0-2000)
@@ -27,6 +29,34 @@ rules_version = '2';
 //   - imageUrl: string|null (optional, Cloudinary URL)
 //   - imagePublicId: string|null (optional, public_id wedo/users/{uid}/task/<id>; set together with imageUrl)
 //   - createdAt: number (immutable, recent on create)
+//   Optional, only for tasks that belong (or belonged) to a project:
+//   - projectId: id|null             - progress: int (0-100)
+//   - historyId: id|null (newest history entry)
+//   - moveTo: id|null (the project a task is on its way to; only while projectId is null)
+//
+// Sub-collection: users/{uid}/projects/{projectId}
+//   - name: string (1-100; empty once erased)   - description: string (0-5000)
+//   - status: 'planning'|'active'|'on_hold'|'completed'
+//   - startAt, dueAt: number|null (dueAt >= startAt)   - completedAt: number|null
+//   - color: string (1-20)           - createdAt: number (immutable, recent on create)
+//   - state: 'live'|'archived'|'deleting'|'erased' (moves forward only)
+//   - deletedAt: timestamp|null      - deleteTasks: bool|null
+//   - historyId: id (newest history entry)
+//
+// Sub-collection: users/{uid}/projectUpdates/{updateId}
+//   - projectId: id (immutable)      - worked: string (1-5000)
+//   - tasks: list (<= 20) of strings (4000 characters in all)
+//   - blockers, next: string (0-2000)
+//   - createdAt: number (immutable, recent on create)   - historyId: id
+//
+// Sub-collection: users/{uid}/projectHistory/{entryId}   (never edited)
+//   - projectId, itemId: id          - itemType: 'project'|'task'|'update'
+//   - kind: what happened            - title: string (0-200)
+//   - fields: list of the changed field names
+//   - from, to: old and new status or progress, otherwise null
+//   - at: timestamp (server time)
+//   Every change to a live project, its tasks and its updates must be saved
+//   together with one entry that describes it exactly.
 //
 // Sub-collection: users/{uid}/events/{eventId}
 //   - title: string (1-200)          - startAt: number (>= 0)
@@ -124,38 +154,6 @@ service cloud.firestore {
     // Domain Validators (used by BOTH create and update)
     // ===============================================================
 
-    function isValidProfile(d) {
-      return hasOnlyAllowedFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme', 'createdAt']) &&
-        hasRequiredFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme', 'createdAt']) &&
-        isStr(d.name, 1, 80) &&
-        (d.email == null || (d.email is string && d.email.size() <= 320 &&
-                             d.email == request.auth.token.email)) &&
-        isValidImagePair(d.photoURL, d.photoPublicId, 'avatar') &&
-        d.theme in ['light', 'dark', 'system'] &&
-        isNonNegative(d.createdAt);
-    }
-
-    function isValidTask(d) {
-      return hasOnlyAllowedFields(['title', 'description', 'priority', 'category', 'dueAt',
-                                   'hasTime', 'completed', 'completedAt', 'imageUrl',
-                                   'imagePublicId', 'createdAt']) &&
-        hasRequiredFields(['title', 'description', 'priority', 'category', 'dueAt',
-                           'hasTime', 'completed', 'completedAt', 'createdAt']) &&
-        isStr(d.title, 1, 200) &&
-        isStr(d.description, 0, 2000) &&
-        d.priority in ['high', 'medium', 'low'] &&
-        d.category in ['work', 'personal', 'health', 'learning', 'others'] &&
-        isNonNegative(d.dueAt) &&
-        d.hasTime is bool &&
-        d.completed is bool &&
-        // completedAt is set exactly when the task is completed.
-        ((d.completed == true && isNonNegative(d.completedAt)) ||
-         (d.completed == false && d.completedAt == null)) &&
-        // Image fields are optional (older tasks have none) but must be a valid pair when present.
-        isValidImagePair(d.get('imageUrl', null), d.get('imagePublicId', null), 'task') &&
-        isNonNegative(d.createdAt);
-    }
-
     function isValidEvent(d) {
       return hasOnlyAllowedFields(['title', 'startAt', 'durationMins', 'location', 'color', 'createdAt']) &&
         hasRequiredFields(['title', 'startAt', 'durationMins', 'location', 'color', 'createdAt']) &&
@@ -204,47 +202,377 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Projects, history, account lock
+    // ===============================================================
+
+    function me(uid) { return /databases/$(database)/documents/users/$(uid); }
+
+    function node(uid, col, id) {
+      return /databases/$(database)/documents/users/$(uid)/$(col)/$(id);
+    }
+
+    function isId(v) {   // no slashes or dots
+      return v is string && v.size() <= 140 && v.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    // False from the moment account deletion starts, and for good once it ends.
+    function accountOpen(uid) {
+      return !exists(me(uid)) || get(me(uid)).data.get('closingAt', null) == null;
+    }
+
+    function liveBefore(uid, pid) {
+      return exists(node(uid, 'projects', pid)) &&
+        get(node(uid, 'projects', pid)).data.state == 'live';
+    }
+
+    function liveAfter(uid, pid) {
+      return existsAfter(node(uid, 'projects', pid)) &&
+        getAfter(node(uid, 'projects', pid)).data.state == 'live';
+    }
+
+    function canCleanUp(uid, pid) {
+      return !exists(node(uid, 'projects', pid)) ||
+        get(node(uid, 'projects', pid)).data.state in ['deleting', 'erased'];
+    }
+
+    // This same write adds a brand-new history entry for this record.
+    function hasNewEntry(uid, entryId, pid, type, itemId) {
+      return isId(entryId) &&
+        !exists(node(uid, 'projectHistory', entryId)) &&
+        existsAfter(node(uid, 'projectHistory', entryId)) &&
+        entryIsFor(getAfter(node(uid, 'projectHistory', entryId)).data, pid, type, itemId);
+    }
+
+    function entryIsFor(e, pid, type, itemId) {
+      return e.projectId == pid && e.itemType == type && e.itemId == itemId;
+    }
+
+    function changedKeys() { return incoming().diff(resource.data).affectedKeys(); }
+
+    // The entry lists exactly the fields that changed, apart from historyId.
+    function listsChanges(e, a, b) {
+      return e.fields.size() > 0 && e.fields.toSet().size() == e.fields.size() &&
+        !('historyId' in e.fields) &&
+        b.diff(a).affectedKeys().hasAll(e.fields) &&
+        b.diff(a).affectedKeys().hasOnly(e.fields.concat(['historyId']));
+    }
+
+    function isOptNumber(v) { return v == null || isNonNegative(v); }
+
+    function isOptId(v) { return v == null || isId(v); }
+
+    function isValidProject(d) {
+      let f = ['name', 'description', 'status', 'startAt', 'dueAt', 'color', 'createdAt',
+               'completedAt', 'state', 'deletedAt', 'deleteTasks', 'historyId'];
+      return d.keys().hasOnly(f) && d.keys().hasAll(f) &&
+        isStr(d.name, d.state == 'erased' ? 0 : 1, 100) && isStr(d.description, 0, 5000) &&
+        d.status in ['planning', 'active', 'on_hold', 'completed'] &&
+        isOptNumber(d.startAt) && isOptNumber(d.dueAt) && isOptNumber(d.completedAt) &&
+        (d.startAt == null || d.dueAt == null || d.dueAt >= d.startAt) &&
+        ((d.status == 'completed') == (d.completedAt != null)) &&
+        isStr(d.color, 1, 20) && isNonNegative(d.createdAt) && isId(d.historyId) &&
+        d.state in ['live', 'archived', 'deleting', 'erased'] &&
+        ((d.state == 'live') == (d.deletedAt == null)) &&
+        (d.deletedAt == null || d.deletedAt is timestamp) &&
+        ((d.state in ['live', 'archived']) == (d.deleteTasks == null)) &&
+        (d.deleteTasks == null || d.deleteTasks is bool);
+    }
+
+    // Today's check, plus the four optional fields.
+    function isValidTask(d) {
+      return hasOnlyAllowedFields(['title', 'description', 'priority', 'category', 'dueAt',
+          'hasTime', 'completed', 'completedAt', 'imageUrl', 'imagePublicId', 'createdAt',
+          'projectId', 'progress', 'historyId', 'moveTo']) &&
+        hasRequiredFields(['title', 'description', 'priority', 'category', 'dueAt',
+          'hasTime', 'completed', 'completedAt', 'createdAt']) &&
+        isStr(d.title, 1, 200) && isStr(d.description, 0, 2000) &&
+        d.priority in ['high', 'medium', 'low'] &&
+        d.category in ['work', 'personal', 'health', 'learning', 'others'] &&
+        isNonNegative(d.dueAt) && d.hasTime is bool && d.completed is bool &&
+        ((d.completed == true && isNonNegative(d.completedAt)) ||
+         (d.completed == false && d.completedAt == null)) &&
+        isValidImagePair(d.get('imageUrl', null), d.get('imagePublicId', null), 'task') &&
+        isNonNegative(d.createdAt) &&
+        isOptId(d.get('projectId', null)) && isOptId(d.get('historyId', null)) &&
+        isOptId(d.get('moveTo', null)) &&
+        (d.get('moveTo', null) == null || d.get('projectId', null) == null) &&
+        (!('progress' in d) || (d.progress is int && d.progress >= 0 && d.progress <= 100));
+    }
+
+    // Rules have no loops, so the 20 possible positions are checked one by one.
+    // Joining alone isn't enough: it turns numbers into text.
+    function areTexts(l) {
+      return l is list && l.size() <= 20 && l.join('').size() <= 4000 &&
+        fiveTexts(l, l.size(), 0) && fiveTexts(l, l.size(), 5) &&
+        fiveTexts(l, l.size(), 10) && fiveTexts(l, l.size(), 15);
+    }
+
+    function fiveTexts(l, n, i) {
+      return n <= i || (l[i] is string && (n <= i + 1 || (l[i + 1] is string &&
+        (n <= i + 2 || (l[i + 2] is string && (n <= i + 3 || (l[i + 3] is string &&
+        (n <= i + 4 || l[i + 4] is string))))))));
+    }
+
+    function isValidUpdate(d) {
+      let f = ['projectId', 'worked', 'tasks', 'blockers', 'next', 'createdAt', 'historyId'];
+      return d.keys().hasOnly(f) && d.keys().hasAll(f) &&
+        isId(d.projectId) && isId(d.historyId) && isStr(d.worked, 1, 5000) &&
+        isStr(d.blockers, 0, 2000) && isStr(d.next, 0, 2000) &&
+        areTexts(d.tasks) && isNonNegative(d.createdAt);
+    }
+
+    function isValidEntry(d) {
+      let f = ['projectId', 'itemType', 'itemId', 'kind', 'title', 'fields', 'from', 'to', 'at'];
+      return d.keys().hasOnly(f) && d.keys().hasAll(f) &&
+        isId(d.projectId) && isId(d.itemId) && d.itemType in ['project', 'task', 'update'] &&
+        d.kind in ['created', 'edited', 'status', 'archived', 'deleting', 'added',
+                   'progress', 'completed', 'reopened', 'removed', 'deleted'] &&
+        isStr(d.title, 0, 200) && d.fields is list && d.fields.size() <= 20 &&
+        d.at == request.time;
+    }
+
+    // Today's check, with closingAt added to the allowed list.
+    function isValidProfile(d) {
+      return hasOnlyAllowedFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme',
+                                   'createdAt', 'closingAt']) &&
+        hasRequiredFields(['name', 'email', 'photoURL', 'photoPublicId', 'theme', 'createdAt']) &&
+        isStr(d.name, 1, 80) &&
+        (d.email == null || (d.email is string && d.email.size() <= 320 &&
+                             d.email == request.auth.token.email)) &&
+        isValidImagePair(d.photoURL, d.photoPublicId, 'avatar') &&
+        d.theme in ['light', 'dark', 'system'] && isNonNegative(d.createdAt);
+    }
+
+    function profileStep() {
+      let a = resource.data.get('closingAt', null);
+      let b = incoming().get('closingAt', null);
+      return !('closedAt' in resource.data) && (
+        (a == null && b == null && isValidProfile(incoming())) ||           // normal edit
+        ((a == null ? b == request.time : b == null) &&                     // start or cancel
+          isValidProfile(incoming()) && changedKeys().hasOnly(['closingAt'])) ||
+        (a != null && b == a && isClosed(incoming())));                     // finish
+    }
+
+    function isClosed(d) {
+      return d.keys().hasOnly(['createdAt', 'closingAt', 'closedAt']) &&
+        d.keys().hasAll(['createdAt', 'closingAt', 'closedAt']) && d.closedAt == request.time;
+    }
+
+    function recorded(uid, pid) {
+      return hasNewEntry(uid, incoming().historyId, pid, 'project', pid);
+    }
+
+    function projectStep(uid, pid, a, b) {
+      return (a == 'live' && b == 'live' && recorded(uid, pid)) ||
+        (a == 'live' && b in ['archived', 'deleting'] && recorded(uid, pid) &&
+          changedKeys().hasOnly(['state', 'deletedAt', 'deleteTasks', 'historyId']) &&
+          incoming().deletedAt == request.time &&
+          (b == 'archived' || incoming().deleteTasks == true)) ||
+        (a == 'archived' && b == 'deleting' && recorded(uid, pid) &&
+          changedKeys().hasOnly(['state', 'deleteTasks', 'historyId']) &&
+          incoming().deleteTasks == false) ||
+        (a == 'deleting' && b == 'erased' && isBlanked());
+    }
+
+    // The only way to "erased". state is in the list because it changes too.
+    function isBlanked() {
+      return changedKeys().hasOnly(['state', 'name', 'description', 'startAt', 'dueAt']) &&
+        incoming().name == '' && incoming().description == '' &&
+        incoming().startAt == null && incoming().dueAt == null;
+    }
+
+    function linked(uid, type, id) {
+      return liveAfter(uid, incoming().projectId) &&
+        hasNewEntry(uid, incoming().historyId, incoming().projectId, type, id);
+    }
+
+    // a = project before, b = project after. Going straight from a to b is refused.
+    function taskStep(uid, tid, a, b) {
+      return (a == null && b == null &&                               // ordinary task
+          (incoming().get('moveTo', null) == null || !('moveTo' in changedKeys()))) ||
+        (a != null && a == b && linked(uid, 'task', tid)) ||          // any change inside a
+        (a == null && b != null && onlyLinkChanges() && linked(uid, 'task', tid)) ||   // joins b
+        (a != null && b == null && onlyLinkChanges() &&               // leaves a
+          (!liveBefore(uid, a) || hasNewEntry(uid, incoming().historyId, a, 'task', tid)));
+    }
+
+    function onlyLinkChanges() {
+      return changedKeys().hasOnly(['projectId', 'historyId', 'moveTo']);
+    }
+
+    function projectEntryIsTrue(uid, eid, e) {
+      return e.itemId == e.projectId && existsAfter(node(uid, 'projects', e.projectId)) &&
+        (e.kind == 'created'
+          ? !exists(node(uid, 'projects', e.projectId)) &&
+            isCreated(eid, e, getAfter(node(uid, 'projects', e.projectId)).data)
+          : exists(node(uid, 'projects', e.projectId)) &&
+            isProjectChange(eid, e, get(node(uid, 'projects', e.projectId)).data,
+                            getAfter(node(uid, 'projects', e.projectId)).data));
+    }
+
+    function isCreated(eid, e, b) {
+      return b.historyId == eid && e.title == b.name && e.fields.size() == 0 &&
+        e.from == null && e.to == b.status;
+    }
+
+    function isProjectChange(eid, e, a, b) {
+      return b.historyId == eid && a.historyId != eid && e.title == b.name &&
+        e.kind == (a.state != b.state ? b.state :          // 'archived' or 'deleting'
+          (a.status != b.status ? 'status' : 'edited')) && listsChanges(e, a, b) &&
+        (a.state == b.state || isStateChangeOnly(a, b)) &&
+        e.from == (e.kind == 'status' ? a.status : null) &&
+        e.to == (e.kind == 'status' ? b.status : null);
+    }
+
+    function isStateChangeOnly(a, b) {
+      return b.diff(a).affectedKeys().hasOnly(['state', 'deletedAt', 'deleteTasks', 'historyId']) &&
+        (b.state != 'deleting' || b.deleteTasks == (a.state == 'live'));
+    }
+
+    function itemEntryIsTrue(uid, eid, e, col) {
+      return liveBefore(uid, e.projectId) &&
+        (e.kind == 'added' ? wasAdded(uid, eid, e, col)
+          : (e.kind == 'deleted' ? wasDeleted(uid, eid, e, col)
+            : exists(node(uid, col, e.itemId)) && existsAfter(node(uid, col, e.itemId)) &&
+              wasChanged(eid, e, get(node(uid, col, e.itemId)).data,
+                         getAfter(node(uid, col, e.itemId)).data)));
+    }
+
+    function wasAdded(uid, eid, e, col) {                  // new, or joins this project
+      return existsAfter(node(uid, col, e.itemId)) &&
+        isAdded(eid, e, getAfter(node(uid, col, e.itemId)).data) &&
+        (!exists(node(uid, col, e.itemId)) ||
+         get(node(uid, col, e.itemId)).data.get('projectId', null) != e.projectId);
+    }
+
+    function isAdded(eid, e, b) {
+      return b.historyId == eid && b.projectId == e.projectId &&
+        e.title == itemTitle(e, b) && noDetails(e);
+    }
+
+    function wasDeleted(uid, eid, e, col) {                // only the old version exists
+      return eid == e.itemId + '_deleted' && exists(node(uid, col, e.itemId)) &&
+        !existsAfter(node(uid, col, e.itemId)) &&
+        isDeleted(e, get(node(uid, col, e.itemId)).data);
+    }
+
+    function isDeleted(e, a) {
+      return a.get('projectId', null) == e.projectId &&
+        e.title == itemTitle(e, a) && noDetails(e);
+    }
+
+    function wasChanged(eid, e, a, b) {
+      return b.historyId == eid && a.get('historyId', null) != eid &&
+        a.get('projectId', null) == e.projectId && e.title == itemTitle(e, b) &&
+        (e.kind == 'removed'
+          ? e.itemType == 'task' && b.get('projectId', null) == null && noDetails(e) &&
+            b.diff(a).affectedKeys().hasOnly(['projectId', 'historyId', 'moveTo'])
+          : b.get('projectId', null) == e.projectId && listsChanges(e, a, b) &&
+            e.kind == (e.itemType == 'task' ? taskKind(a, b) : 'edited') &&
+            !e.fields.hasAll(['completed', 'progress']) &&
+            e.from == (e.kind == 'progress' ? a.get('progress', 0) : null) &&
+            e.to == (e.kind == 'progress' ? b.get('progress', 0) : null));
+    }
+
+    function taskKind(a, b) {
+      return a.completed != b.completed ? (b.completed ? 'completed' : 'reopened')
+        : (a.get('progress', 0) != b.get('progress', 0) ? 'progress' : 'edited');
+    }
+
+    function itemTitle(e, d) { return e.itemType == 'task' ? d.title : ''; }
+
+    function noDetails(e) { return e.fields.size() == 0 && e.from == null && e.to == null; }
+
+    // ===============================================================
     // Rules
     // ===============================================================
 
     match /users/{userId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidProfile(incoming()) && isRecentMillis(incoming().createdAt);
-      allow update: if isOwner(userId) && isValidProfile(incoming()) && createdAtUnchanged();
-      allow delete: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfile(incoming()) &&
+        incoming().get('closingAt', null) == null && isRecentMillis(incoming().createdAt);
+      allow update: if isOwner(userId) && createdAtUnchanged() && profileStep();
+      allow delete: if false;   // a blank closed marker stays, so the lock can't disappear
 
-      match /tasks/{taskId} {
+      match /projects/{pid} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidTask(incoming()) && isRecentMillis(incoming().createdAt);
-        allow update: if isOwner(userId) && isValidTask(incoming()) && createdAtUnchanged();
-        allow delete: if isOwner(userId);
+        allow create: if isOwner(userId) && accountOpen(userId) && isId(pid) &&
+          isValidProject(incoming()) && incoming().state == 'live' &&
+          isRecentMillis(incoming().createdAt) && recorded(userId, pid);
+        allow update: if isOwner(userId) && accountOpen(userId) && isValidProject(incoming()) &&
+          createdAtUnchanged() && projectStep(userId, pid, resource.data.state, incoming().state);
+        allow delete: if isOwner(userId) && (resource == null || !accountOpen(userId));
       }
 
-      match /events/{eventId} {
+      match /tasks/{tid} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidEvent(incoming()) && isRecentMillis(incoming().createdAt);
-        allow update: if isOwner(userId) && isValidEvent(incoming()) && createdAtUnchanged();
+        allow create: if isOwner(userId) && accountOpen(userId) && isValidTask(incoming()) &&
+          isRecentMillis(incoming().createdAt) && incoming().get('moveTo', null) == null &&
+          (incoming().get('projectId', null) == null || linked(userId, 'task', tid));
+        allow update: if isOwner(userId) && accountOpen(userId) && isValidTask(incoming()) &&
+          createdAtUnchanged() && !changedKeys().hasAll(['completed', 'progress']) &&
+          taskStep(userId, tid, resource.data.get('projectId', null),
+                   incoming().get('projectId', null));
+        allow delete: if isOwner(userId) && (resource == null ||
+          resource.data.get('projectId', null) == null ||
+          !liveBefore(userId, resource.data.projectId) || !accountOpen(userId) ||
+          hasNewEntry(userId, tid + '_deleted', resource.data.projectId, 'task', tid));
+      }
+
+      match /projectUpdates/{id} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && accountOpen(userId) && isValidUpdate(incoming()) &&
+          isRecentMillis(incoming().createdAt) && linked(userId, 'update', id);
+        allow update: if isOwner(userId) && accountOpen(userId) && isValidUpdate(incoming()) &&
+          createdAtUnchanged() && incoming().projectId == resource.data.projectId &&
+          linked(userId, 'update', id);
+        allow delete: if isOwner(userId) && (resource == null ||
+          canCleanUp(userId, resource.data.projectId) || !accountOpen(userId) ||
+          (liveAfter(userId, resource.data.projectId) &&
+           hasNewEntry(userId, id + '_deleted', resource.data.projectId, 'update', id)));
+      }
+
+      match /projectHistory/{eid} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && accountOpen(userId) && isValidEntry(incoming()) &&
+          (incoming().itemType == 'project'
+            ? projectEntryIsTrue(userId, eid, incoming())
+            : itemEntryIsTrue(userId, eid, incoming(),
+                incoming().itemType == 'task' ? 'tasks' : 'projectUpdates'));
+        allow update: if false;
+        allow delete: if isOwner(userId) && (resource == null ||
+          canCleanUp(userId, resource.data.projectId) || !accountOpen(userId));
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && accountOpen(userId) &&
+          isValidNote(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && accountOpen(userId) &&
+          isValidNote(incoming()) && createdAtUnchanged();
         allow delete: if isOwner(userId);
       }
 
       match /goals/{goalId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidGoal(incoming()) && isRecentMillis(incoming().createdAt);
-        allow update: if isOwner(userId) && isValidGoal(incoming()) && createdAtUnchanged();
+        allow create: if isOwner(userId) && accountOpen(userId) &&
+          isValidGoal(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && accountOpen(userId) &&
+          isValidGoal(incoming()) && createdAtUnchanged();
         allow delete: if isOwner(userId);
       }
 
-      match /notes/{noteId} {
+      match /events/{eventId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidNote(incoming()) && isRecentMillis(incoming().createdAt);
-        allow update: if isOwner(userId) && isValidNote(incoming()) && createdAtUnchanged();
+        allow create: if isOwner(userId) && accountOpen(userId) &&
+          isValidEvent(incoming()) && isRecentMillis(incoming().createdAt);
+        allow update: if isOwner(userId) && accountOpen(userId) &&
+          isValidEvent(incoming()) && createdAtUnchanged();
         allow delete: if isOwner(userId);
       }
 
-      // Write-only feedback inbox. `list` + `delete` exist only so account
-      // deletion can clean it up; individual `get` and `update` are denied.
       match /feedback/{feedbackId} {
-        allow create: if isOwner(userId) && isValidFeedback(incoming());
+        allow create: if isOwner(userId) && accountOpen(userId) && isValidFeedback(incoming());
         allow list, delete: if isOwner(userId);
       }
     }

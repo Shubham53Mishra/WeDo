@@ -129,6 +129,7 @@ export default function Profile() {
       </View>
 
       <ListRow icon="target" label="Goals" onPress={() => router.push('/goals')} />
+      <ListRow icon="briefcase" label="Projects" onPress={() => router.push('/projects')} />
       <ListRow icon="bar-chart-2" label="Analytics" onPress={() => router.push('/analytics')} />
       <ListRow icon="edit-3" label="Notes" onPress={() => router.push('/note')} />
       <ListRow icon="bell" label="Notifications" badge={alerts} onPress={() => router.push('/notifications')} />

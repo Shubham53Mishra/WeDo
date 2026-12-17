@@ -78,3 +78,80 @@ export interface UserProfile {
 }
 
 export type FirestoreDate = Timestamp | number | null | undefined;
+
+/* -------------------------------- Projects -------------------------------- */
+
+export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed';
+/** live → archived → deleting → erased, forward only. */
+export type ProjectState = 'live' | 'archived' | 'deleting' | 'erased';
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  startAt: number | null;
+  dueAt: number | null;
+  color: string;
+  createdAt: number;
+  completedAt: number | null;
+  state: ProjectState;
+  /** Server time the project was archived or deletion started, in epoch ms. */
+  deletedAt: number | null;
+  deleteTasks: boolean | null;
+  historyId: string;
+}
+
+/** A task that belongs to a project. Never part of useData().tasks, so Calendar and Tasks don't see it. */
+export interface ProjectTask extends Task {
+  projectId: string;
+  /** The user's own 0-100 number. Ticking a task doesn't change it. */
+  progress: number;
+  historyId: string | null;
+}
+
+/** An ordinary task on its way to another project (a move that was interrupted). */
+export interface PendingMove {
+  taskId: string;
+  title: string;
+  moveTo: string;
+}
+
+export interface ProjectUpdate {
+  id: string;
+  projectId: string;
+  worked: string;
+  /** Titles of the tasks finished for this update. */
+  tasks: string[];
+  blockers: string;
+  next: string;
+  createdAt: number;
+  historyId: string;
+}
+
+export type HistoryKind =
+  | 'created'
+  | 'edited'
+  | 'status'
+  | 'archived'
+  | 'deleting'
+  | 'added'
+  | 'progress'
+  | 'completed'
+  | 'reopened'
+  | 'removed'
+  | 'deleted';
+
+export interface HistoryEntry {
+  id: string;
+  projectId: string;
+  itemType: 'project' | 'task' | 'update';
+  itemId: string;
+  kind: HistoryKind;
+  title: string;
+  fields: string[];
+  from: string | number | null;
+  to: string | number | null;
+  /** Server time in epoch ms. */
+  at: number;
+}

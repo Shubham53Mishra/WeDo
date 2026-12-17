@@ -1,13 +1,14 @@
 import { Feather } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { Tick } from '@/components/BrandMark';
 import { Tally } from '@/components/charts/Tally';
 import { Timeline } from '@/components/home/Timeline';
 import { UpdateComposer } from '@/components/home/UpdateComposer';
 import { WeekStrip } from '@/components/home/WeekStrip';
+import { ProjectRow } from '@/components/projects/ProjectRow';
 import { describeTask, TaskItem } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
 import { ErrorBanner, LoadingView } from '@/components/ui/States';
@@ -16,12 +17,16 @@ import { useUser } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useNow } from '@/hooks/useNow';
+import { useProjectUpkeep } from '@/hooks/useProjectUpkeep';
 import { cldThumb } from '@/services/images';
+import { isProjectTask, setProjectTaskCompleted } from '@/services/projectTasks';
 import { toggleTask } from '@/services/taskActions';
+import { authErrorMessage } from '@/services/users';
 import type { Priority, Task } from '@/types';
 import { dayActivity, describeDay, firstActiveDay } from '@/utils/activity';
 import { formatLongDate, formatTime, greeting, isSameDay, relativeDay, SHORT_MONTHS } from '@/utils/date';
 import { dayActionHref, summarizeDay, tasksHref, type DayAction } from '@/utils/day';
+import { byDeadline, tasksOf } from '@/utils/projects';
 import { isOverdue, taskCounts, tasksForDay } from '@/utils/stats';
 
 const SHORTCUTS: { label: string; icon: keyof typeof Feather.glyphMap; href: Href }[] = [
@@ -52,12 +57,19 @@ function pastHeadline(day: number) {
   return `${formatLongDate(day).split(',')[0]}, ${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}.`;
 }
 
-const openTask = (t: Task) => router.push({ pathname: '/task/[id]', params: { id: t.id } });
+/** Home's projects: up to this many, nearest deadline first. */
+const MAX_PROJECTS = 3;
+
+const openTask = (t: Task) =>
+  isProjectTask(t)
+    ? router.push({ pathname: '/projects/task/[id]', params: { id: t.id } })
+    : router.push({ pathname: '/task/[id]', params: { id: t.id } });
 
 export default function Home() {
   const { colors } = useTheme();
   const { uid, user, profile } = useUser();
-  const { tasks, notes, goals, loading, error } = useData();
+  const { tasks, projectTasks, projects, notes, goals, loading, error } = useData();
+  useProjectUpkeep(uid);
   const { width } = useWindowDimensions();
   const now = useNow();
   /** A past day being reviewed; null follows today, also past midnight. */
@@ -67,10 +79,24 @@ export default function Home() {
   const scroll = useRef<ScrollViewInstance>(null);
   const composerY = useRef(0);
 
-  const due = useMemo(() => tasksForDay(tasks, day), [tasks, day]);
-  const activity = useMemo(() => dayActivity({ tasks, notes, goals }, day), [tasks, notes, goals, day]);
-  const firstDay = useMemo(() => firstActiveDay({ tasks, notes, goals }, now), [tasks, notes, goals, now]);
+  const live = useMemo(() => projects.filter((p) => p.state === 'live'), [projects]);
+  // Today's count, the coral card, "Still to do" and Activity include tasks of live projects.
+  const work = useMemo(() => {
+    const ids = new Set(live.map((p) => p.id));
+    return [...tasks, ...projectTasks.filter((t) => ids.has(t.projectId))];
+  }, [tasks, projectTasks, live]);
+  const current = useMemo(
+    () => live.filter((p) => p.status !== 'completed').sort(byDeadline).slice(0, MAX_PROJECTS),
+    [live],
+  );
+  const due = useMemo(() => tasksForDay(work, day), [work, day]);
+  const activity = useMemo(() => dayActivity({ tasks: work, notes, goals }, day), [work, notes, goals, day]);
+  const firstDay = useMemo(() => firstActiveDay({ tasks: work, notes, goals }, now), [work, notes, goals, now]);
   const ready = !loading.tasks && !loading.notes && !loading.goals;
+  const toggle = (t: Task) =>
+    isProjectTask(t)
+      ? setProjectTaskCompleted(uid, t, !t.completed).catch((e) => Alert.alert("Couldn't update task", authErrorMessage(e)))
+      : toggleTask(uid, t);
   const counts = useMemo(() => taskCounts(tasks), [tasks]);
   // Earliest first; when times match, the higher priority leads.
   const open = due.filter((t) => !t.completed).sort((a, b) => a.dueAt - b.dueAt || RANK[a.priority] - RANK[b.priority]);
@@ -171,9 +197,9 @@ export default function Home() {
           </Pressable>
         </View>
       ) : next ? (
-        <Focus task={next} open={open.length} onDone={() => toggleTask(uid, next)} />
+        <Focus task={next} open={open.length} onDone={() => toggle(next)} />
       ) : (
-        <DayCard />
+        <DayCard tasks={work} />
       )}
 
       {!past && (
@@ -185,6 +211,7 @@ export default function Home() {
         >
           <UpdateComposer
             uid={uid}
+            projects={live}
             // Wait for the keyboard, then keep the field in view above it.
             onFocus={() =>
               setTimeout(
@@ -196,11 +223,32 @@ export default function Home() {
         </View>
       )}
 
+      {!past && !loading.projects && (
+        <View style={styles.section}>
+          {current.length > 0 ? (
+            <>
+              <Pressable onPress={() => router.push('/projects')} accessibilityRole="button" accessibilityHint="Opens all projects">
+                <Heading title="Active projects" action="See all" />
+              </Pressable>
+              {current.map((p) => (
+                <ProjectRow key={p.id} project={p} tasks={tasksOf(projectTasks, p.id)} now={now} />
+              ))}
+            </>
+          ) : (
+            <Pressable onPress={() => router.push('/projects')} style={styles.more} accessibilityRole="link">
+              <AppText size={15} weight="semibold" tone="primary">
+                Start a project
+              </AppText>
+            </Pressable>
+          )}
+        </View>
+      )}
+
       {waiting.length > 0 && (
         <View style={styles.section}>
           <Heading title={past ? 'Left open' : 'Still to do'} />
           {waiting.slice(0, MAX_ROWS).map((t) => (
-            <TaskItem key={t.id} task={t} onToggle={() => toggleTask(uid, t)} onPress={() => openTask(t)} />
+            <TaskItem key={t.id} task={t} onToggle={() => toggle(t)} onPress={() => openTask(t)} />
           ))}
           {waiting.length > MAX_ROWS && (
             <Pressable
@@ -228,7 +276,7 @@ export default function Home() {
       {ready && activity.length > 0 && (
         <View style={styles.section}>
           <Heading title="Activity" />
-          <Timeline key={new Date(day).toDateString()} items={activity} onToggle={(t) => toggleTask(uid, t)} />
+          <Timeline key={new Date(day).toDateString()} items={activity} onToggle={toggle} />
         </View>
       )}
 
@@ -350,9 +398,8 @@ const DAY_ICONS: Record<DayAction, keyof typeof Feather.glyphMap> = {
 };
 
 /** Takes the focus spot when nothing is left for today: what got done, what's next, and a way there. */
-function DayCard() {
+function DayCard({ tasks }: { tasks: Task[] }) {
   const { colors } = useTheme();
-  const { tasks } = useData();
   const now = useNow();
   const day = useMemo(() => summarizeDay(tasks, now), [tasks, now]);
   return (
