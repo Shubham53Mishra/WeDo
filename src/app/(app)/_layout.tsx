@@ -20,6 +20,7 @@ export default function AppLayout() {
       <Stack.Screen name="task/[id]" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="event/[id]" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="note" />
+      <Stack.Screen name="planner" />
       <Stack.Screen name="notifications" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="help" />
