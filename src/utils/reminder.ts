@@ -22,6 +22,11 @@ export interface ReminderApi {
   cancel(identifier: string): Promise<void>;
   /** Repeats every day at hour:minute in the phone's own time zone. */
   scheduleDaily(identifier: string, hour: number, minute: number): Promise<unknown>;
+  /**
+   * Present when a server sends the reminder (FCM push): it gets the wanted settings, on or off, in
+   * one call, and nothing is scheduled on the phone. Local leftovers are still cancelled first.
+   */
+  remote?(settings: ReminderSettings): Promise<void>;
 }
 
 export interface ReminderStore {
@@ -54,7 +59,8 @@ async function apply(api: ReminderApi, s: ReminderSettings) {
   for (const n of await api.scheduled()) {
     if (n.identifier === REMINDER_ID || n.kind === REMINDER_KIND) await api.cancel(n.identifier);
   }
-  if (s.enabled) await api.scheduleDaily(REMINDER_ID, s.hour, s.minute);
+  if (api.remote) await api.remote(s);
+  else if (s.enabled) await api.scheduleDaily(REMINDER_ID, s.hour, s.minute);
 }
 
 export type ReminderResult = { settings: ReminderSettings; status: 'on' | 'off' | 'denied' };

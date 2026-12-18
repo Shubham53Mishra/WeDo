@@ -29,6 +29,7 @@ export const ACCOUNT_COLLECTIONS = [
   'goals',
   'notes',
   'feedback',
+  'devices',
   'projects',
 ] as const;
 

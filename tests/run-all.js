@@ -9,8 +9,11 @@ const appScripts = {
   'planner': app('planner.mjs'),
   'planner flows': app('planner-flows.mjs'),
   'reminder': app('reminder.mjs'),
+  'push devices': app('push-devices.mjs'),
+  // Cloud Functions (functions/test, run against functions/lib: build it first with `npm --prefix functions run build`).
+  'functions': ['--test', ...['schedule', 'sweep'].map((f) => path.join(__dirname, '..', 'functions', 'test', `${f}.test.js`))],
 };
-const scripts = ['rules.test.js', 'double.js', 'bulk.js', 'account.js', 'limits.js', 'headroom.js', ...Object.keys(appScripts)];
+const scripts = ['rules.test.js', 'double.js', 'bulk.js', 'account.js', 'limits.js', 'headroom.js', 'devices.js', ...Object.keys(appScripts)];
 let failed = [];
 for (const s of scripts) {
   console.log(`\n===== ${s} =====`);

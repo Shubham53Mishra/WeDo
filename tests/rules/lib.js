@@ -69,6 +69,10 @@ const D = {
     imageUrl: null, imagePublicId: null, createdAt: Date.now(), updatedAt: Date.now(), ...o,
   }),
   feedback: (o = {}) => ({ message: 'hi', createdAt: Date.now(), ...o }),
+  device: (o = {}) => ({
+    token: 'fcm-token', platform: 'android', timeZone: 'Asia/Kolkata', enabled: true, hour: 8, minute: 30,
+    nextSendAt: Date.now() + 3600000, lastSent: null, updatedAt: Date.now(), ...o,
+  }),
   project: (o = {}) => ({
     name: 'Site', description: 'About', status: 'active', startAt: 1000, dueAt: 2000, color: 'primary', createdAt: Date.now(),
     completedAt: null, state: 'live', deletedAt: null, deleteTasks: null, historyId: 'seed', ...o,
@@ -84,7 +88,7 @@ const STATES = {
   deleting: { state: 'deleting', deletedAt: F.Timestamp.fromMillis(5000), deleteTasks: true },
   erased: { state: 'erased', deletedAt: F.Timestamp.fromMillis(5000), deleteTasks: true, name: '', description: '', startAt: null, dueAt: null },
 };
-const COLS = ['tasks', 'events', 'goals', 'notes', 'feedback', 'projects', 'projectUpdates', 'projectHistory'];
+const COLS = ['tasks', 'events', 'goals', 'notes', 'feedback', 'devices', 'projects', 'projectUpdates', 'projectHistory'];
 
 /** The approved save helper from the plan. `tweak` lets a test damage the entry. */
 async function record(db, uid, e, change, tweak = (x) => x) {

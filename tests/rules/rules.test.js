@@ -32,6 +32,7 @@ const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, w
       b.set(at(db, uid, 'projectHistory', 'H'), D.entry('P', { itemId: 'T' }));
       b.set(at(db, uid, 'events', 'E'), D.event());
       b.set(at(db, uid, 'goals', 'G'), D.goal());
+      b.set(at(db, uid, 'devices', 'V'), D.device());
       b.set(at(db, uid, 'notes', 'N'), D.note());
       b.set(at(db, uid, 'feedback', 'B'), D.feedback());
       await b.commit();
@@ -39,14 +40,16 @@ const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, w
     return { uid, db: as(uid) };
   }
   const SAMPLE = {
-    tasks: 'T', events: 'E', goals: 'G', notes: 'N', feedback: 'B', projects: 'P', projectUpdates: 'U', projectHistory: 'H',
+    tasks: 'T', events: 'E', goals: 'G', notes: 'N', feedback: 'B', devices: 'V', projects: 'P', projectUpdates: 'U', projectHistory: 'H',
   };
   const EDIT = {
     tasks: { title: 'x' }, events: { title: 'x' }, goals: { title: 'x' }, notes: { content: 'x', updatedAt: Date.now() },
     feedback: { message: 'x' }, projects: { name: 'x' }, projectUpdates: { worked: 'x' }, projectHistory: { title: 'x' },
+    devices: { hour: 9, updatedAt: Date.now() },
   };
   const fresh = {
     tasks: () => D.task(), events: () => D.event(), goals: () => D.goal(), notes: () => D.note(), feedback: () => D.feedback(),
+    devices: () => D.device(),
     projects: () => D.project(), projectUpdates: () => D.update('P'), projectHistory: () => D.entry('P', { at: serverTimestamp() }),
   };
 

@@ -84,6 +84,17 @@ rules_version = '2';
 //   Owner may create, and may list/delete (needed for account deletion), but
 //   never get/update.
 //
+// Sub-collection: users/{uid}/devices/{deviceId}   (one phone's push registration)
+//   - token: string (1-4096, the phone's FCM token)
+//   - platform: 'android'|'ios'      - timeZone: string (1-64, IANA name, e.g. Asia/Kolkata)
+//   - enabled: bool                  - hour: int (0-23)    - minute: int (0-59)
+//   - nextSendAt: number|null (UTC ms of the next reminder; set exactly when enabled)
+//   - lastSent: string|null (<= 16, the local day and time last sent, e.g. 2026-12-19T08:30;
+//       written only by the server, never by the client: one reminder per day and time)
+//   - updatedAt: number (recent on every client write)
+//   The daily reminder Cloud Function reads and updates these with the Admin SDK.
+//   The owner may delete at any time, also while the account is closing.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -199,6 +210,21 @@ service cloud.firestore {
         hasRequiredFields(['message', 'createdAt']) &&
         isStr(d.message, 1, 5000) &&
         isRecentMillis(d.createdAt);
+    }
+
+    function isValidDevice(d) {
+      let f = ['token', 'platform', 'timeZone', 'enabled', 'hour', 'minute', 'nextSendAt', 'lastSent', 'updatedAt'];
+      return hasOnlyAllowedFields(f) && hasRequiredFields(f) &&
+        isStr(d.token, 1, 4096) &&
+        d.platform in ['android', 'ios'] &&
+        isStr(d.timeZone, 1, 64) && d.timeZone.matches('^[A-Za-z0-9_+/-]+$') &&
+        d.enabled is bool &&
+        d.hour is int && d.hour >= 0 && d.hour <= 23 &&
+        d.minute is int && d.minute >= 0 && d.minute <= 59 &&
+        (d.nextSendAt == null || isNonNegative(d.nextSendAt)) &&
+        (d.enabled == true) == (d.nextSendAt != null) &&
+        (d.lastSent == null || isStr(d.lastSent, 1, 16)) &&
+        isRecentMillis(d.updatedAt);
     }
 
     // ===============================================================
@@ -574,6 +600,17 @@ service cloud.firestore {
       match /feedback/{feedbackId} {
         allow create: if isOwner(userId) && accountOpen(userId) && isValidFeedback(incoming());
         allow list, delete: if isOwner(userId);
+      }
+
+      // Push registration for the daily reminder. Only the owner's phone writes it;
+      // lastSent belongs to the server (Admin SDK) and can't be set or changed here.
+      match /devices/{deviceId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && accountOpen(userId) && isId(deviceId) &&
+          isValidDevice(incoming()) && incoming().lastSent == null;
+        allow update: if isOwner(userId) && accountOpen(userId) && isValidDevice(incoming()) &&
+          incoming().lastSent == resource.data.lastSent;
+        allow delete: if isOwner(userId);
       }
     }
 
