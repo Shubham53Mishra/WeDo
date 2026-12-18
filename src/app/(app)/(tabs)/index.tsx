@@ -7,6 +7,7 @@ import { Tick } from '@/components/BrandMark';
 import { Tally } from '@/components/charts/Tally';
 import { Timeline } from '@/components/home/Timeline';
 import { HomeProjects } from '@/components/home/HomeProjects';
+import { PlannerCard } from '@/components/home/PlannerCard';
 import { WeekStrip } from '@/components/home/WeekStrip';
 import { describeTask, TaskItem } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
@@ -189,6 +190,12 @@ export default function Home() {
         <Focus task={next} open={open.length} onDone={() => toggle(next)} />
       ) : (
         <DayCard tasks={work} />
+      )}
+
+      {!past && (
+        <View style={styles.planner}>
+          <PlannerCard done={done.length} total={due.length} />
+        </View>
       )}
 
       {!past && (
@@ -438,6 +445,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  planner: { marginTop: 14 },
   review: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, columnGap: 16 },
   section: { marginTop: 24 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
