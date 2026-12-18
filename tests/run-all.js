@@ -8,6 +8,7 @@ const appScripts = {
   'home projects': app('home-projects.mjs'),
   'planner': app('planner.mjs'),
   'planner flows': app('planner-flows.mjs'),
+  'reminder': app('reminder.mjs'),
 };
 const scripts = ['rules.test.js', 'double.js', 'bulk.js', 'account.js', 'limits.js', 'headroom.js', ...Object.keys(appScripts)];
 let failed = [];

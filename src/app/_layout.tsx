@@ -14,6 +14,7 @@ import { ConfigMissing } from '@/components/ConfigMissing';
 import { LoadingView } from '@/components/ui/States';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { DataProvider } from '@/context/DataContext';
+import { useDailyReminder } from '@/hooks/useDailyReminder';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { isFirebaseConfigured } from '@/lib/firebase';
 
@@ -22,6 +23,7 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 function RootNavigator() {
   const { user, initializing } = useAuth();
   const { colors, isDark } = useTheme();
+  useDailyReminder(!initializing && !!user);
 
   useEffect(() => {
     if (!initializing) SplashScreen.hideAsync().catch(() => undefined);

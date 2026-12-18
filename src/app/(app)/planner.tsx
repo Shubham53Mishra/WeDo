@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Tally } from '@/components/charts/Tally';
 import { PlanTaskSheet } from '@/components/planner/PlanTaskSheet';
+import { ReminderCard } from '@/components/planner/ReminderCard';
 import { priorityColors } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
 import { CheckBox } from '@/components/ui/CheckBox';
@@ -105,6 +106,10 @@ export default function Planner() {
           ))}
         </View>
       )}
+
+      <View style={{ marginTop: spacing.xxl }}>
+        <ReminderCard />
+      </View>
 
       {history.length > 0 && (
         <View style={{ marginTop: spacing.xxl }}>
