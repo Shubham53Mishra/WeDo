@@ -75,3 +75,11 @@ export function localDay(timeZone: string, ms: number) {
   const p = localParts(timeZone, ms);
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 }
+
+/**
+ * "2026-12-18T08:30": the day (in `timeZone`) of the reminder due at `dueAt`, with its time. One
+ * reminder is sent per slot, so a retry never repeats it but a new time still sends the same day.
+ */
+export function slotKey(timeZone: string, hour: number, minute: number, dueAt: number) {
+  return `${localDay(timeZone, dueAt)}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}

@@ -71,7 +71,7 @@ const D = {
   feedback: (o = {}) => ({ message: 'hi', createdAt: Date.now(), ...o }),
   device: (o = {}) => ({
     token: 'fcm-token', platform: 'android', timeZone: 'Asia/Kolkata', enabled: true, hour: 8, minute: 30,
-    nextSendAt: Date.now() + 3600000, lastSentDay: null, updatedAt: Date.now(), ...o,
+    nextSendAt: Date.now() + 3600000, lastSent: null, updatedAt: Date.now(), ...o,
   }),
   project: (o = {}) => ({
     name: 'Site', description: 'About', status: 'active', startAt: 1000, dueAt: 2000, color: 'primary', createdAt: Date.now(),

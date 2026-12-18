@@ -89,7 +89,8 @@ rules_version = '2';
 //   - platform: 'android'|'ios'      - timeZone: string (1-64, IANA name, e.g. Asia/Kolkata)
 //   - enabled: bool                  - hour: int (0-23)    - minute: int (0-59)
 //   - nextSendAt: number|null (UTC ms of the next reminder; set exactly when enabled)
-//   - lastSentDay: string|null (<= 10; written only by the server, never by the client)
+//   - lastSent: string|null (<= 16, the local day and time last sent, e.g. 2026-12-19T08:30;
+//       written only by the server, never by the client: one reminder per day and time)
 //   - updatedAt: number (recent on every client write)
 //   The daily reminder Cloud Function reads and updates these with the Admin SDK.
 //   The owner may delete at any time, also while the account is closing.
@@ -212,7 +213,7 @@ service cloud.firestore {
     }
 
     function isValidDevice(d) {
-      let f = ['token', 'platform', 'timeZone', 'enabled', 'hour', 'minute', 'nextSendAt', 'lastSentDay', 'updatedAt'];
+      let f = ['token', 'platform', 'timeZone', 'enabled', 'hour', 'minute', 'nextSendAt', 'lastSent', 'updatedAt'];
       return hasOnlyAllowedFields(f) && hasRequiredFields(f) &&
         isStr(d.token, 1, 4096) &&
         d.platform in ['android', 'ios'] &&
@@ -222,7 +223,7 @@ service cloud.firestore {
         d.minute is int && d.minute >= 0 && d.minute <= 59 &&
         (d.nextSendAt == null || isNonNegative(d.nextSendAt)) &&
         (d.enabled == true) == (d.nextSendAt != null) &&
-        (d.lastSentDay == null || isStr(d.lastSentDay, 0, 10)) &&
+        (d.lastSent == null || isStr(d.lastSent, 1, 16)) &&
         isRecentMillis(d.updatedAt);
     }
 
@@ -602,13 +603,13 @@ service cloud.firestore {
       }
 
       // Push registration for the daily reminder. Only the owner's phone writes it;
-      // lastSentDay belongs to the server (Admin SDK) and can't be set or changed here.
+      // lastSent belongs to the server (Admin SDK) and can't be set or changed here.
       match /devices/{deviceId} {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && accountOpen(userId) && isId(deviceId) &&
-          isValidDevice(incoming()) && incoming().lastSentDay == null;
+          isValidDevice(incoming()) && incoming().lastSent == null;
         allow update: if isOwner(userId) && accountOpen(userId) && isValidDevice(incoming()) &&
-          incoming().lastSentDay == resource.data.lastSentDay;
+          incoming().lastSent == resource.data.lastSent;
         allow delete: if isOwner(userId);
       }
     }

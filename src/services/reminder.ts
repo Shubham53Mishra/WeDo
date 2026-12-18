@@ -7,13 +7,12 @@ import {
   disableReminder,
   enableReminder,
   loadReminder,
-  REMINDER_ID,
   REMINDER_KIND,
   syncReminder,
   type ReminderApi,
   type ReminderStore,
 } from '@/utils/reminder';
-import { pushAvailable, saveDevice } from './push';
+import { pushAvailable, syncPushReminder } from './push';
 
 /** Where the planner opens when the reminder is tapped. */
 export const PLANNER_URL = '/planner';
@@ -70,27 +69,15 @@ const store: ReminderStore = {
 };
 
 /**
- * Push transport (installed app on Android): the server sends the reminder through FCM. The phone
- * only saves its registration. The FCM reminder is listed as "ours" so every change first turns it
- * off, exactly like the local one, and any local reminder left from Expo Go is cancelled too, so
- * the two never both arrive.
+ * Push transport (installed app on Android): the server sends the reminder through FCM, so the phone
+ * only saves its registration, in one step, on or off. Any local reminder left from Expo Go is still
+ * cancelled first, so the two never both arrive.
  */
 const pushApi: ReminderApi = {
-  permission: localApi.permission,
-  request: localApi.request,
-  async scheduled() {
-    return [...(await localApi.scheduled()), { identifier: REMINDER_ID, kind: REMINDER_KIND }];
-  },
-  async cancel(identifier) {
-    await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
-    if (identifier === REMINDER_ID) {
-      const s = await loadReminder(store);
-      await saveDevice({ enabled: false, hour: s.hour, minute: s.minute }, true);
-    }
-  },
-  async scheduleDaily(_identifier, hour, minute) {
-    await ensureChannel(); // the FCM message names this channel
-    await saveDevice({ enabled: true, hour, minute });
+  ...localApi,
+  async remote(settings) {
+    if (settings.enabled) await ensureChannel(); // the FCM message names this channel
+    await syncPushReminder(settings);
   },
 };
 

@@ -42,3 +42,11 @@ test('unknown time zones are recognised', () => {
   assert.equal(isValidTimeZone('Asia/Kolkata'), true);
   assert.equal(isValidTimeZone('Mars/Olympus'), false);
 });
+
+test('slot keys: the local day of the reminder, with its time', () => {
+  const { slotKey } = require('../lib/schedule');
+  assert.equal(slotKey('Asia/Kolkata', 8, 30, utc('2026-12-18T03:00:00Z')), '2026-12-18T08:30');
+  // 00:15 in India on the 19th is still the 18th in UTC.
+  assert.equal(slotKey('Asia/Kolkata', 0, 15, utc('2026-12-18T18:45:00Z')), '2026-12-19T00:15');
+  assert.equal(slotKey('America/New_York', 21, 5, utc('2026-12-19T02:05:00Z')), '2026-12-18T21:05');
+});

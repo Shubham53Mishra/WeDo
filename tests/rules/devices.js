@@ -4,7 +4,7 @@ const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTi
 
 const device = (o = {}) => ({
   token: 'fcm-token-abc', platform: 'android', timeZone: 'Asia/Kolkata', enabled: true, hour: 8, minute: 30,
-  nextSendAt: Date.now() + 3600000, lastSentDay: null, updatedAt: Date.now(), ...o,
+  nextSendAt: Date.now() + 3600000, lastSent: null, updatedAt: Date.now(), ...o,
 });
 
 (async () => {
@@ -81,18 +81,26 @@ const device = (o = {}) => ({
     return 3;
   });
 
-  await test('V6', 'Only the server sets lastSentDay', async () => {
+  await test('V6', 'Only the server sets lastSent', async () => {
     const u = await user(); const db = as(u); const id = newId('d');
-    await no(setDoc(at(db, u, newId('d')), device({ lastSentDay: '2026-12-18' })), 'create with lastSentDay');
+    const slot = '2026-12-18T08:30';
+    await no(setDoc(at(db, u, newId('d')), device({ lastSent: slot })), 'create with lastSent');
+    await no(setDoc(at(db, u, newId('d')), device({ lastSentDay: '2026-12-18' })), 'old field name');
     await yes(setDoc(at(db, u, id), device()), 'create');
-    await no(updateDoc(at(db, u, id), { lastSentDay: '2026-12-18', updatedAt: Date.now() }), 'client sets it');
-    await admin((a) => updateDoc(at(a, u, id), { lastSentDay: '2026-12-18' }));
-    await no(updateDoc(at(db, u, id), { lastSentDay: null, updatedAt: Date.now() }), 'client clears it');
-    await no(updateDoc(at(db, u, id), { lastSentDay: '2026-12-19', updatedAt: Date.now() }), 'client changes it');
-    await yes(updateDoc(at(db, u, id), { hour: 9, updatedAt: Date.now() }), 'other edits keep it');
-    eq((await admin(async (a) => (await getDoc(at(a, u, id))).data())).lastSentDay, '2026-12-18', 'kept');
-    await no(setDoc(at(db, u, id), device({ lastSentDay: null })), 'full overwrite dropping it');
-    return 7;
+    await no(updateDoc(at(db, u, id), { lastSent: slot, updatedAt: Date.now() }), 'client sets it');
+    await admin((a) => updateDoc(at(a, u, id), { lastSent: slot }));
+    await no(updateDoc(at(db, u, id), { lastSent: null, updatedAt: Date.now() }), 'client clears it');
+    await no(updateDoc(at(db, u, id), { lastSent: '2026-12-18T21:00', updatedAt: Date.now() }), 'client changes it');
+    await yes(updateDoc(at(db, u, id), { hour: 9, nextSendAt: Date.now() + 60000, updatedAt: Date.now() }), 'new time keeps it');
+    await yes(updateDoc(at(db, u, id), { enabled: false, nextSendAt: null, updatedAt: Date.now() }), 'turning off keeps it');
+    eq((await admin(async (a) => (await getDoc(at(a, u, id))).data())).lastSent, slot, 'kept');
+    await no(setDoc(at(db, u, id), device({ lastSent: null })), 'full overwrite dropping it');
+    // The value the server writes must still pass a later client edit; anything longer is refused.
+    const long = newId('d');
+    await yes(setDoc(at(db, u, long), device()), 'create');
+    await admin((a) => updateDoc(at(a, u, long), { lastSent: 'x'.repeat(17) }));
+    await no(updateDoc(at(db, u, long), { hour: 10, updatedAt: Date.now() }), 'edit with an over-long lastSent');
+    return 12;
   });
 
   await test('V7', 'While the account is closing: no creates or edits, but delete still works', async () => {

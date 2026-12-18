@@ -9,6 +9,7 @@ const appScripts = {
   'planner': app('planner.mjs'),
   'planner flows': app('planner-flows.mjs'),
   'reminder': app('reminder.mjs'),
+  'push devices': app('push-devices.mjs'),
   // Cloud Functions (functions/test, run against functions/lib: build it first with `npm --prefix functions run build`).
   'functions': ['--test', ...['schedule', 'sweep'].map((f) => path.join(__dirname, '..', 'functions', 'test', `${f}.test.js`))],
 };
