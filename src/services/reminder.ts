@@ -7,11 +7,13 @@ import {
   disableReminder,
   enableReminder,
   loadReminder,
+  REMINDER_ID,
   REMINDER_KIND,
   syncReminder,
   type ReminderApi,
   type ReminderStore,
 } from '@/utils/reminder';
+import { pushAvailable, saveDevice } from './push';
 
 /** Where the planner opens when the reminder is tapped. */
 export const PLANNER_URL = '/planner';
@@ -30,7 +32,8 @@ async function ensureChannel() {
   });
 }
 
-const api: ReminderApi = {
+/** Local transport: a scheduled notification on the phone (Expo Go, and wherever push is not available). */
+const localApi: ReminderApi = {
   async permission() {
     const p = await Notifications.getPermissionsAsync();
     return p.granted ? 'granted' : p.status === 'denied' ? 'denied' : 'undetermined';
@@ -66,6 +69,33 @@ const store: ReminderStore = {
   set: (value) => AsyncStorage.setItem(STORAGE_KEY, value),
 };
 
+/**
+ * Push transport (installed app on Android): the server sends the reminder through FCM. The phone
+ * only saves its registration. The FCM reminder is listed as "ours" so every change first turns it
+ * off, exactly like the local one, and any local reminder left from Expo Go is cancelled too, so
+ * the two never both arrive.
+ */
+const pushApi: ReminderApi = {
+  permission: localApi.permission,
+  request: localApi.request,
+  async scheduled() {
+    return [...(await localApi.scheduled()), { identifier: REMINDER_ID, kind: REMINDER_KIND }];
+  },
+  async cancel(identifier) {
+    await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
+    if (identifier === REMINDER_ID) {
+      const s = await loadReminder(store);
+      await saveDevice({ enabled: false, hour: s.hour, minute: s.minute }, true);
+    }
+  },
+  async scheduleDaily(_identifier, hour, minute) {
+    await ensureChannel(); // the FCM message names this channel
+    await saveDevice({ enabled: true, hour, minute });
+  },
+};
+
+const api = pushAvailable() ? pushApi : localApi;
+
 export const getReminder = () => loadReminder(store);
 export const turnOnReminder = (hour: number, minute: number) => enableReminder(api, store, hour, minute);
 export const setReminderTime = (hour: number, minute: number) => changeReminderTime(api, store, hour, minute);
@@ -85,7 +115,13 @@ export function setForegroundBehaviour() {
 }
 
 /** True for a tap on our reminder (not a dismiss or another app's notification). */
-export const isReminderTap = (r: Notifications.NotificationResponse | null) =>
-  !!r &&
-  r.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&
-  r.notification.request.content.data?.kind === REMINDER_KIND;
+export function isReminderTap(r: Notifications.NotificationResponse | null) {
+  if (!r || r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return false;
+  const { content, trigger } = r.notification.request;
+  // A local reminder carries it in content.data; an FCM one shown by Android in remoteMessage.data.
+  const remote = trigger && 'remoteMessage' in trigger ? trigger.remoteMessage?.data : undefined;
+  return content.data?.kind === REMINDER_KIND || remote?.kind === REMINDER_KIND;
+}
+
+/** Push transport only: keeps the stored FCM token current when Android replaces it. */
+export const usesPush = () => api === pushApi;

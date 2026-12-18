@@ -1,7 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { isReminderTap, PLANNER_URL, setForegroundBehaviour, syncDailyReminder } from '@/services/reminder';
+import { refreshToken } from '@/services/push';
+import { isReminderTap, PLANNER_URL, setForegroundBehaviour, syncDailyReminder, usesPush } from '@/services/reminder';
 
 setForegroundBehaviour();
 
@@ -22,9 +23,15 @@ export function useDailyReminder(signedIn: boolean) {
     };
     Notifications.getLastNotificationResponseAsync().then(open, () => undefined);
     const sub = Notifications.addNotificationResponseReceivedListener(open);
+    const tokens = usesPush()
+      ? Notifications.addPushTokenListener((t) => {
+          refreshToken(String(t.data)).catch(() => undefined);
+        })
+      : null;
     return () => {
       active = false;
       sub.remove();
+      tokens?.remove();
     };
   }, [signedIn]);
 }

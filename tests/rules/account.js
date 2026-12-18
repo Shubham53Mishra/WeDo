@@ -43,6 +43,7 @@ function loadApp() {
       b.set(at(db, u, 'tasks', 'moving'), D.task({ projectId: null, moveTo: 'live', historyId: 'seed' }));
       b.set(at(db, u, 'events', 'e'), D.event()); b.set(at(db, u, 'goals', 'g'), D.goal());
       b.set(at(db, u, 'notes', 'n'), D.note()); b.set(at(db, u, 'feedback', 'f'), D.feedback());
+      b.set(at(db, u, 'devices', 'v'), D.device());
       await b.commit();
     }, e);
     return u;

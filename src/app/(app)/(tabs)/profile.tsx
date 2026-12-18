@@ -14,6 +14,7 @@ import { useData } from '@/context/DataContext';
 import { useTheme } from '@/context/ThemeContext';
 import { ImageSourceSheet } from '@/components/ImageSourceSheet';
 import { pickImage, type ImageSource } from '@/services/images';
+import { forgetDevice } from '@/services/push';
 import { authErrorMessage, logOut, removeAvatar, updateAvatar, updateTheme } from '@/services/users';
 import type { ThemeMode } from '@/types';
 import { useNow } from '@/hooks/useNow';
@@ -70,6 +71,8 @@ export default function Profile() {
         onPress: async () => {
           setLoggingOut(true);
           try {
+            // This phone stops getting this account's reminder pushes (best effort; never blocks logging out).
+            await forgetDevice().catch(() => undefined);
             await logOut();
           } catch (e) {
             setLoggingOut(false);
