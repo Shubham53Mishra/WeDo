@@ -1,14 +1,13 @@
 import { Feather } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Alert, Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { Tick } from '@/components/BrandMark';
 import { Tally } from '@/components/charts/Tally';
 import { Timeline } from '@/components/home/Timeline';
-import { UpdateComposer } from '@/components/home/UpdateComposer';
+import { HomeProjects } from '@/components/home/HomeProjects';
 import { WeekStrip } from '@/components/home/WeekStrip';
-import { ProjectRow } from '@/components/projects/ProjectRow';
 import { describeTask, TaskItem } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
 import { ErrorBanner, LoadingView } from '@/components/ui/States';
@@ -26,7 +25,7 @@ import type { Priority, Task } from '@/types';
 import { dayActivity, describeDay, firstActiveDay } from '@/utils/activity';
 import { formatLongDate, formatTime, greeting, isSameDay, relativeDay, SHORT_MONTHS } from '@/utils/date';
 import { dayActionHref, summarizeDay, tasksHref, type DayAction } from '@/utils/day';
-import { byDeadline, tasksOf } from '@/utils/projects';
+import { liveProjects } from '@/utils/projects';
 import { isOverdue, taskCounts, tasksForDay } from '@/utils/stats';
 
 const SHORTCUTS: { label: string; icon: keyof typeof Feather.glyphMap; href: Href }[] = [
@@ -57,9 +56,6 @@ function pastHeadline(day: number) {
   return `${formatLongDate(day).split(',')[0]}, ${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}.`;
 }
 
-/** Home's projects: up to this many, nearest deadline first. */
-const MAX_PROJECTS = 3;
-
 const openTask = (t: Task) =>
   isProjectTask(t)
     ? router.push({ pathname: '/projects/task/[id]', params: { id: t.id } })
@@ -76,19 +72,12 @@ export default function Home() {
   const [picked, setPicked] = useState<number | null>(null);
   const past = picked !== null && !isSameDay(picked, now);
   const day = past ? picked : now;
-  const scroll = useRef<ScrollViewInstance>(null);
-  const composerY = useRef(0);
-
-  const live = useMemo(() => projects.filter((p) => p.state === 'live'), [projects]);
+  const live = useMemo(() => liveProjects(projects), [projects]);
   // Today's count, the coral card, "Still to do" and Activity include tasks of live projects.
   const work = useMemo(() => {
     const ids = new Set(live.map((p) => p.id));
     return [...tasks, ...projectTasks.filter((t) => ids.has(t.projectId))];
   }, [tasks, projectTasks, live]);
-  const current = useMemo(
-    () => live.filter((p) => p.status !== 'completed').sort(byDeadline).slice(0, MAX_PROJECTS),
-    [live],
-  );
   const due = useMemo(() => tasksForDay(work, day), [work, day]);
   const activity = useMemo(() => dayActivity({ tasks: work, notes, goals }, day), [work, notes, goals, day]);
   const firstDay = useMemo(() => firstActiveDay({ tasks: work, notes, goals }, now), [work, notes, goals, now]);
@@ -115,7 +104,7 @@ export default function Home() {
   ];
 
   return (
-    <Screen withTabBar scrollRef={scroll}>
+    <Screen withTabBar>
       <View style={styles.top}>
         <AppText size={15} tone="secondary" style={{ flex: 1 }}>
           {formatLongDate()}
@@ -203,44 +192,8 @@ export default function Home() {
       )}
 
       {!past && (
-        <View
-          style={styles.composer}
-          onLayout={(e) => {
-            composerY.current = e.nativeEvent.layout.y;
-          }}
-        >
-          <UpdateComposer
-            uid={uid}
-            projects={live}
-            // Wait for the keyboard, then keep the field in view above it.
-            onFocus={() =>
-              setTimeout(
-                () => scroll.current?.scrollTo({ y: Math.max(0, composerY.current - 140), animated: true }),
-                250,
-              )
-            }
-          />
-        </View>
-      )}
-
-      {!past && !loading.projects && (
         <View style={styles.section}>
-          {current.length > 0 ? (
-            <>
-              <Pressable onPress={() => router.push('/projects')} accessibilityRole="button" accessibilityHint="Opens all projects">
-                <Heading title="Active projects" action="See all" />
-              </Pressable>
-              {current.map((p) => (
-                <ProjectRow key={p.id} project={p} tasks={tasksOf(projectTasks, p.id)} now={now} />
-              ))}
-            </>
-          ) : (
-            <Pressable onPress={() => router.push('/projects')} style={styles.more} accessibilityRole="link">
-              <AppText size={15} weight="semibold" tone="primary">
-                Start a project
-              </AppText>
-            </Pressable>
-          )}
+          <HomeProjects projects={projects} projectTasks={projectTasks} loading={loading.projects} />
         </View>
       )}
 
@@ -485,7 +438,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  composer: { marginTop: 14 },
   review: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, columnGap: 16 },
   section: { marginTop: 24 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },

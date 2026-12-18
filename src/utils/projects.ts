@@ -89,6 +89,18 @@ export function groupWork(tasks: ProjectTask[], now = Date.now()) {
 export const byDeadline = (a: Project, b: Project) =>
   (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER) || b.createdAt - a.createdAt;
 
+/** Live projects (not archived, deleting or erased), nearest deadline first. Every project list starts here. */
+export const liveProjects = (projects: Project[]) => projects.filter((p) => p.state === 'live').sort(byDeadline);
+
+/** Projects still being worked on: live and not completed (planning, active or on hold). */
+export const currentProjects = (projects: Project[]) => liveProjects(projects).filter((p) => p.status !== 'completed');
+
+/** Home shows this many current projects. */
+export const HOME_PROJECTS = 3;
+
+/** Completed and total tasks, for "6/10 tasks". */
+export const taskTally = (tasks: ProjectTask[]) => ({ done: tasks.filter((t) => t.completed).length, total: tasks.length });
+
 const FIELD_NAMES: Record<string, string> = {
   name: 'name',
   description: 'description',

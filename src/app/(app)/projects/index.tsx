@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ProjectForm } from '@/components/projects/ProjectForm';
@@ -17,7 +17,7 @@ import { useProjectUpkeep } from '@/hooks/useProjectUpkeep';
 import { createProject } from '@/services/projects';
 import type { ProjectStatus } from '@/types';
 import { DAY_MS } from '@/utils/date';
-import { byDeadline, STATUS_OPTIONS, statusLabel, tasksOf } from '@/utils/projects';
+import { liveProjects, STATUS_OPTIONS, statusLabel, tasksOf } from '@/utils/projects';
 
 export default function Projects() {
   const { colors } = useTheme();
@@ -27,9 +27,11 @@ export default function Projects() {
   useProjectUpkeep(uid);
   const [status, setStatus] = useState<ProjectStatus>('active');
   const [view, setView] = useState<'live' | 'deleted'>('live');
-  const [creating, setCreating] = useState(false);
+  // Home's "Create your first project" opens this screen with the create sheet already up.
+  const { create } = useLocalSearchParams<{ create?: string }>();
+  const [creating, setCreating] = useState(create === '1');
 
-  const live = useMemo(() => projects.filter((p) => p.state === 'live').sort(byDeadline), [projects]);
+  const live = useMemo(() => liveProjects(projects), [projects]);
   const deleted = useMemo(
     () => projects.filter((p) => p.state === 'archived' || p.state === 'deleting').sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)),
     [projects],
