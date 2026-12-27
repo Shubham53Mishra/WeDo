@@ -1,7 +1,7 @@
-// Time-zone maths for the reminder (functions/src/schedule.ts, compiled to lib/). Pure.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { nextSendAt, localDay, localParts, isValidTimeZone } = require('../lib/schedule');
+// Time-zone maths for the reminder (server/push/src/schedule.ts, compiled to lib/). Pure.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextSendAt, localDay, localParts, isValidTimeZone, slotKey } from '../lib/src/schedule.js';
 
 const utc = (s) => Date.parse(s);
 
@@ -44,7 +44,6 @@ test('unknown time zones are recognised', () => {
 });
 
 test('slot keys: the local day of the reminder, with its time', () => {
-  const { slotKey } = require('../lib/schedule');
   assert.equal(slotKey('Asia/Kolkata', 8, 30, utc('2026-12-18T03:00:00Z')), '2026-12-18T08:30');
   // 00:15 in India on the 19th is still the 18th in UTC.
   assert.equal(slotKey('Asia/Kolkata', 0, 15, utc('2026-12-18T18:45:00Z')), '2026-12-19T00:15');

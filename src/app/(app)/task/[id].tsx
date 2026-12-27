@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Switch, View } from 'react-native';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ImageField } from '@/components/ImageField';
+import { ReminderField } from '@/components/ReminderField';
 import { priorityColors } from '@/components/TaskItem';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -18,6 +19,7 @@ import { tasksApi } from '@/services/data';
 import { draftFrom, saveWithImage, type DraftImage } from '@/services/imageDraft';
 import { authErrorMessage } from '@/services/users';
 import type { Category, Priority, Task } from '@/types';
+import { reminderError } from '@/utils/alarms';
 import { CATEGORIES } from '@/utils/stats';
 
 export default function TaskScreen() {
@@ -54,6 +56,7 @@ function TaskForm({ task, initialDate }: { task?: Task; initialDate?: number }) 
   const [category, setCategory] = useState<Category>(task?.category ?? 'work');
   const [due, setDue] = useState(task?.dueAt ?? defaultDue(initialDate));
   const [hasTime, setHasTime] = useState(task?.hasTime ?? true);
+  const [remindAt, setRemindAt] = useState<number | null>(task?.remindAt ?? null);
   const [image, setImage] = useState<DraftImage>(draftFrom(task?.imageUrl, task?.imagePublicId));
   const [progress, setProgress] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -74,9 +77,13 @@ function TaskForm({ task, initialDate }: { task?: Task; initialDate?: number }) 
 
   const submit = async () => {
     if (!title.trim()) return setError('Please enter a task title.');
+    const saved = task?.remindAt ?? null;
+    const wrong = reminderError(remindAt, saved, Date.now());
+    if (wrong) return setError(wrong);
     setError(null);
     setSaving(true);
     const dueAt = hasTime ? due : new Date(new Date(due).setHours(0, 0, 0, 0)).getTime();
+    const reminder = remindAt === saved ? {} : { remindAt };
     try {
       await saveWithImage(
         image,
@@ -91,10 +98,11 @@ function TaskForm({ task, initialDate }: { task?: Task; initialDate?: number }) 
               category,
               dueAt,
               hasTime,
+              ...reminder,
               ...img,
             });
           } else {
-            await tasksApi.create(uid, { title, description, priority, category, dueAt, hasTime, ...img });
+            await tasksApi.create(uid, { title, description, priority, category, dueAt, hasTime, ...reminder, ...img });
           }
         },
         setProgress,
@@ -194,6 +202,8 @@ function TaskForm({ task, initialDate }: { task?: Task; initialDate?: number }) 
           thumbColor="#fff"
         />
       </View>
+
+      <ReminderField value={remindAt} onChange={setRemindAt} dueAt={due} hasTime={hasTime} />
 
       <Segmented<Priority>
         label="Priority"

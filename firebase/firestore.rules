@@ -91,9 +91,17 @@ rules_version = '2';
 //   - nextSendAt: number|null (UTC ms of the next reminder; set exactly when enabled)
 //   - lastSent: string|null (<= 16, the local day and time last sent, e.g. 2026-12-19T08:30;
 //       written only by the server, never by the client: one reminder per day and time)
+//   - alerts: 'new'|'on'|'off' (optional; task notifications. The phone writes 'new' when it registers,
+//       the server moves it to 'on' after its first check, 'off' = notifications blocked)
+//   - notify: {reminders, upcoming, overdue: bool, upcomingMins: 10|30|60} (optional; the phone's switches)
+//   - syncedAt: timestamp (optional; server time when the phone's own alarms last matched the tasks)
 //   - updatedAt: number (recent on every client write)
-//   The daily reminder Cloud Function reads and updates these with the Admin SDK.
+//   The push server (server/push) reads and updates these with the Admin SDK.
 //   The owner may delete at any time, also while the account is closing.
+//
+// Server only (Admin SDK), closed to every client by "denied by default" below:
+//   - taskAlerts/{uid_device_type_task}: which time was already sent to that phone; removed after a week
+//   - system/taskSweep: how far the task check has got
 //
 // ===============================================================
 
@@ -212,9 +220,24 @@ service cloud.firestore {
         isRecentMillis(d.createdAt);
     }
 
+    function isValidNotify(n) {
+      return n is map && n.keys().hasOnly(['reminders', 'upcoming', 'upcomingMins', 'overdue']) &&
+        n.keys().hasAll(['reminders', 'upcoming', 'upcomingMins', 'overdue']) &&
+        n.reminders is bool && n.upcoming is bool && n.overdue is bool && n.upcomingMins in [10, 30, 60];
+    }
+
+    // syncedAt can only be set to the server's own time: it decides which tasks are left to the phone.
+    function syncedNow() {
+      return incoming().get('syncedAt', null) == null || incoming().syncedAt == request.time ||
+        (resource != null && incoming().syncedAt == resource.data.get('syncedAt', null));
+    }
+
     function isValidDevice(d) {
       let f = ['token', 'platform', 'timeZone', 'enabled', 'hour', 'minute', 'nextSendAt', 'lastSent', 'updatedAt'];
-      return hasOnlyAllowedFields(f) && hasRequiredFields(f) &&
+      return hasOnlyAllowedFields(f.concat(['alerts', 'notify', 'syncedAt'])) && hasRequiredFields(f) &&
+        d.get('alerts', 'off') in ['new', 'on', 'off'] &&
+        (!('notify' in d) || isValidNotify(d.notify)) &&
+        (!('syncedAt' in d) || d.syncedAt is timestamp) &&
         isStr(d.token, 1, 4096) &&
         d.platform in ['android', 'ios'] &&
         isStr(d.timeZone, 1, 64) && d.timeZone.matches('^[A-Za-z0-9_+/-]+$') &&
@@ -308,7 +331,7 @@ service cloud.firestore {
     function isValidTask(d) {
       return hasOnlyAllowedFields(['title', 'description', 'priority', 'category', 'dueAt',
           'hasTime', 'completed', 'completedAt', 'imageUrl', 'imagePublicId', 'createdAt',
-          'projectId', 'progress', 'historyId', 'moveTo']) &&
+          'projectId', 'progress', 'historyId', 'moveTo', 'remindAt']) &&
         hasRequiredFields(['title', 'description', 'priority', 'category', 'dueAt',
           'hasTime', 'completed', 'completedAt', 'createdAt']) &&
         isStr(d.title, 1, 200) && isStr(d.description, 0, 2000) &&
@@ -322,6 +345,7 @@ service cloud.firestore {
         isOptId(d.get('projectId', null)) && isOptId(d.get('historyId', null)) &&
         isOptId(d.get('moveTo', null)) &&
         (d.get('moveTo', null) == null || d.get('projectId', null) == null) &&
+        (d.get('remindAt', null) == null || isNonNegative(d.remindAt)) &&
         (!('progress' in d) || (d.progress is int && d.progress >= 0 && d.progress <= 100));
     }
 
@@ -607,9 +631,9 @@ service cloud.firestore {
       match /devices/{deviceId} {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && accountOpen(userId) && isId(deviceId) &&
-          isValidDevice(incoming()) && incoming().lastSent == null;
+          isValidDevice(incoming()) && syncedNow() && incoming().lastSent == null;
         allow update: if isOwner(userId) && accountOpen(userId) && isValidDevice(incoming()) &&
-          incoming().lastSent == resource.data.lastSent;
+          syncedNow() && incoming().lastSent == resource.data.lastSent;
         allow delete: if isOwner(userId);
       }
     }

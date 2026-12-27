@@ -49,3 +49,7 @@ firebase-debug.log
 
 # Design reference image (third-party artwork, kept local only)
 1dc82927fbbb7025709708e2752ea5e5.jpg
+
+# Firebase service account keys: never in this public repository
+*service-account*.json
+*firebase-adminsdk*.json

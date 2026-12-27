@@ -3,17 +3,16 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { firebaseAuth } from '@/lib/firebase';
+import type { NotifyPrefs } from '@/utils/alarms';
 import type { DeviceEnv } from '@/utils/devices';
-import type { ReminderSettings } from '@/utils/reminder';
 import { removeDevice, syncDevice, updateDeviceToken } from './devices';
 
 /**
- * FCM push for the daily reminder: the phone's part is only its registration (src/services/devices.ts);
- * a scheduled Cloud Function sends the reminder. Nothing secret lives here: the server sends with its
- * own service account.
+ * FCM push, the backup for the alarms the phone sets itself (src/services/alarms.ts). The phone's part is
+ * only its registration (src/services/devices.ts); the push server (server/push) sends the messages with
+ * its own service account, so nothing secret lives here.
  *
- * Expo Go can't receive FCM on Android, so there (and on iOS, not set up) the reminder stays a local
- * scheduled notification instead. See src/services/reminder.ts.
+ * Expo Go can't receive FCM on Android, so there (and on iOS, not set up) only the alarms are used.
  */
 export const pushAvailable = () =>
   Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
@@ -38,21 +37,36 @@ const env = (): DeviceEnv => ({
   now: Date.now(),
 });
 
-/** Saves the reminder settings (on at hour:minute, or off) where the server reads them. */
-export async function syncPushReminder(settings: ReminderSettings) {
-  const uid = firebaseAuth().currentUser?.uid;
-  if (!uid) return;
-  await syncDevice(uid, await installId(), settings, env());
+/** One registration change at a time. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const next = last.then(job, job);
+  last = next.catch(() => undefined);
+  return next;
 }
 
-/** On sign-out: this phone stops getting the signed-out user's reminders. Never blocks signing out. */
+/** Registers this phone with the push server, the backup for the alarms it sets itself. */
+export const syncPush = (wanted: { allowed: boolean; prefs: NotifyPrefs; alarmsSet: boolean }) =>
+  inTurn(async () => {
+    const uid = firebaseAuth().currentUser?.uid;
+    if (!uid) return;
+    await syncDevice(uid, await installId(), wanted, env());
+  });
+
+/** On sign-out: this phone stops getting the signed-out user's notifications. Never blocks signing out. */
 export async function forgetDevice() {
   const uid = firebaseAuth().currentUser?.uid;
   if (!uid || !pushAvailable()) return;
   await removeDevice(uid, await installId());
+  // Drops the token itself as well, so nothing more arrives here even if the delete is still queued.
+  // The next sign-in gets a new one.
+  await Promise.race([
+    Notifications.unregisterForNotificationsAsync().catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
 }
 
-/** FCM may replace the token; the stored one is updated, keeping the reminder as it is. */
+/** FCM may replace the token; the stored one is updated. */
 export async function refreshToken(token: string) {
   const uid = firebaseAuth().currentUser?.uid;
   if (!uid) return;

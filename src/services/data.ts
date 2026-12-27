@@ -27,12 +27,14 @@ export const mapTask = (id: string, d: DocumentData): Task => ({
   hasTime: !!d.hasTime,
   completed: !!d.completed,
   completedAt: typeof d.completedAt === 'number' ? d.completedAt : null,
+  remindAt: typeof d.remindAt === 'number' ? d.remindAt : null,
   imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : null,
   imagePublicId: typeof d.imagePublicId === 'string' ? d.imagePublicId : null,
   createdAt: num(d.createdAt),
 });
 
-export type TaskInput = Omit<Task, 'id' | 'createdAt' | 'completed' | 'completedAt'>;
+/** remindAt is only sent when it's set or changed, so tasks without a reminder are stored as before. */
+export type TaskInput = Omit<Task, 'id' | 'createdAt' | 'completed' | 'completedAt' | 'remindAt'> & Partial<Pick<Task, 'remindAt'>>;
 
 export const tasksApi = {
   create: (uid: string, input: TaskInput) =>

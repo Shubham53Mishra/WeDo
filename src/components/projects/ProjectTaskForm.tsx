@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ImageField } from '@/components/ImageField';
+import { ReminderField } from '@/components/ReminderField';
 import { priorityColors } from '@/components/TaskItem';
 import { ProgressBar } from '@/components/charts/ProgressBar';
 import { AppText } from '@/components/ui/AppText';
@@ -26,6 +27,7 @@ import {
 import { authErrorMessage } from '@/services/users';
 import { accentColor } from '@/theme/colors';
 import type { Category, Priority, Project, ProjectTask } from '@/types';
+import { reminderError } from '@/utils/alarms';
 import { CATEGORIES } from '@/utils/stats';
 import { ProgressSheet } from './ProgressSheet';
 import { ProjectPicker } from './ProjectPicker';
@@ -59,6 +61,7 @@ export function ProjectTaskForm({
   const [category, setCategory] = useState<Category>(task?.category ?? 'work');
   const [due, setDue] = useState(task?.dueAt ?? defaultDue());
   const [hasTime, setHasTime] = useState(task?.hasTime ?? true);
+  const [remindAt, setRemindAt] = useState<number | null>(task?.remindAt ?? null);
   const [image, setImage] = useState<DraftImage>(draftFrom(task?.imageUrl, task?.imagePublicId));
   const [newProgress, setNewProgress] = useState(0);
   const [upload, setUpload] = useState<number | null>(null);
@@ -84,10 +87,13 @@ export function ProjectTaskForm({
 
   const submit = async () => {
     if (!title.trim()) return setError('Please enter a task title.');
+    const saved = task?.remindAt ?? null;
+    const wrong = reminderError(remindAt, saved, Date.now());
+    if (wrong) return setError(wrong);
     setError(null);
     setSaving(true);
     const dueAt = hasTime ? due : new Date(new Date(due).setHours(0, 0, 0, 0)).getTime();
-    const details = { title, description, priority, category, dueAt, hasTime };
+    const details = { title, description, priority, category, dueAt, hasTime, ...(remindAt === saved ? {} : { remindAt }) };
     try {
       await saveWithImage(
         image,
@@ -245,6 +251,7 @@ export function ProjectTaskForm({
             </AppText>
             <Switch value={hasTime} onValueChange={setHasTime} trackColor={{ true: colors.panel, false: colors.gray }} thumbColor="#fff" />
           </View>
+          <ReminderField value={remindAt} onChange={setRemindAt} dueAt={due} hasTime={hasTime} />
           <Segmented<Priority>
             label="Priority"
             value={priority}

@@ -1,11 +1,11 @@
-// The reminder sweep (functions/src/sweep.ts) against the local Firestore emulator, with a stand-in for FCM.
+// The reminder sweep (server/push/src/sweep.ts) against the local Firestore emulator, with a stand-in for FCM.
 // Never talks to production: the emulator host and a demo project are forced below.
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8181';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
-const { sweep, reminderMessage, STALE_MS } = require('../lib/sweep');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { sweep, reminderMessage, STALE_MS } from '../lib/src/sweep.js';
 
 const app = initializeApp({ projectId: 'demo-functions' }, `sweep-${Date.now()}`);
 const db = getFirestore(app);

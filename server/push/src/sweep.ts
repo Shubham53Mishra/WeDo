@@ -1,6 +1,6 @@
 import type { DocumentReference, Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { Message } from 'firebase-admin/messaging';
-import { isValidTimeZone, nextSendAt, slotKey } from './schedule';
+import { isValidTimeZone, nextSendAt, slotKey } from './schedule.js';
 
 /** What the sweep needs from FCM: the Admin SDK's messaging(), or a stand-in in tests. */
 export interface Sender {
@@ -30,9 +30,9 @@ export const reminderMessage = (token: string): Message => ({
 });
 
 /** The token will never work again: the device registration is removed. */
-const GONE = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']);
+export const GONE = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']);
 /** FCM or the network failed for now: the claim is undone so the next run tries again. */
-const RETRY = new Set([
+export const RETRY = new Set([
   'messaging/internal-error',
   'messaging/server-unavailable',
   'messaging/unknown-error',
@@ -164,7 +164,7 @@ function unclaim(db: Firestore, ref: DocumentReference, c: Claim) {
 }
 
 /** Deletes the registration only if it still holds the dead token (the phone may have sent a new one). */
-function removeIfToken(db: Firestore, ref: DocumentReference, token: string) {
+export function removeIfToken(db: Firestore, ref: DocumentReference, token: string) {
   return db.runTransaction(async (tx) => {
     const d = (await tx.get(ref)).data() as Device | undefined;
     if (!d || d.token !== token) return false;

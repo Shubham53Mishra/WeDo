@@ -13,6 +13,8 @@ const STUBS = {
   '@/lib/firebase': path.join(here, 'stubs', 'firebase.mjs'),
   [path.join(src, 'services', 'images')]: path.join(here, 'stubs', 'images.mjs'),
 };
+const PHONE = path.join(here, 'stubs', 'phone.mjs');
+for (const name of ['expo-notifications', 'react-native', '@react-native-async-storage/async-storage', path.join(src, 'services', 'push')]) STUBS[name] = PHONE;
 const asTs = (p) => ['.ts', '.tsx', '/index.ts'].map((e) => p + e).find(existsSync);
 
 export async function resolve(spec, context, next) {

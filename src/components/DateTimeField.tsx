@@ -86,6 +86,7 @@ function PickerSheet({
   }, [month]);
 
   const hours12 = Array.from({ length: 12 }, (_, i) => i + 1);
+  // Every 5 minutes, or a single one picked with - and +.
   const minutes = Array.from({ length: 12 }, (_, i) => i * 5);
   const h = draft.getHours();
   const isPm = h >= 12;
@@ -203,7 +204,7 @@ function PickerSheet({
           </AppText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {minutes.map((m) => {
-              const sel = Math.floor(draft.getMinutes() / 5) * 5 === m;
+              const sel = draft.getMinutes() === m;
               return (
                 <Pressable key={m} style={chip(sel)} onPress={() => setTime(h % 12 || 12, m, isPm)}>
                   <AppText weight="semibold" color={sel ? colors.onInk : colors.text}>
@@ -213,6 +214,19 @@ function PickerSheet({
               );
             })}
           </ScrollView>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            {[-1, 1].map((step) => (
+              <Pressable
+                key={step}
+                style={[chip(false), { flex: 1 }]}
+                onPress={() => setTime(h % 12 || 12, (draft.getMinutes() + step + 60) % 60, isPm)}
+                accessibilityRole="button"
+                accessibilityLabel={step < 0 ? 'One minute earlier' : 'One minute later'}
+              >
+                <AppText weight="semibold">{step < 0 ? '- 1 min' : '+ 1 min'}</AppText>
+              </Pressable>
+            ))}
+          </View>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, marginBottom: 16 }}>
             {(['AM', 'PM'] as const).map((p) => {
               const sel = (p === 'PM') === isPm;

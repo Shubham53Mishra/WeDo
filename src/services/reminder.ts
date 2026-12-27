@@ -7,12 +7,12 @@ import {
   disableReminder,
   enableReminder,
   loadReminder,
+  REMINDER_ID,
   REMINDER_KIND,
   syncReminder,
   type ReminderApi,
   type ReminderStore,
 } from '@/utils/reminder';
-import { pushAvailable, syncPushReminder } from './push';
 
 /** Where the planner opens when the reminder is tapped. */
 export const PLANNER_URL = '/planner';
@@ -31,8 +31,8 @@ async function ensureChannel() {
   });
 }
 
-/** Local transport: a scheduled notification on the phone (Expo Go, and wherever push is not available). */
-const localApi: ReminderApi = {
+/** A daily alarm on the phone: exact, and it works with the app closed, offline and after a restart. */
+const api: ReminderApi = {
   async permission() {
     const p = await Notifications.getPermissionsAsync();
     return p.granted ? 'granted' : p.status === 'denied' ? 'denied' : 'undetermined';
@@ -58,7 +58,13 @@ const localApi: ReminderApi = {
         data: { kind: REMINDER_KIND, url: PLANNER_URL },
         sound: 'default',
       },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: CHANNEL_ID },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+        channelId: CHANNEL_ID,
+        delivery: 'alarmClock', // not moved by battery savers
+      },
     });
   },
 };
@@ -68,26 +74,13 @@ const store: ReminderStore = {
   set: (value) => AsyncStorage.setItem(STORAGE_KEY, value),
 };
 
-/**
- * Push transport (installed app on Android): the server sends the reminder through FCM, so the phone
- * only saves its registration, in one step, on or off. Any local reminder left from Expo Go is still
- * cancelled first, so the two never both arrive.
- */
-const pushApi: ReminderApi = {
-  ...localApi,
-  async remote(settings) {
-    if (settings.enabled) await ensureChannel(); // the FCM message names this channel
-    await syncPushReminder(settings);
-  },
-};
-
-const api = pushAvailable() ? pushApi : localApi;
-
 export const getReminder = () => loadReminder(store);
 export const turnOnReminder = (hour: number, minute: number) => enableReminder(api, store, hour, minute);
 export const setReminderTime = (hour: number, minute: number) => changeReminderTime(api, store, hour, minute);
 export const turnOffReminder = () => disableReminder(api, store);
 export const syncDailyReminder = () => syncReminder(api, store);
+/** Signed out: no reminder until the next sign-in. The saved time is kept. */
+export const cancelDailyReminder = () => Notifications.cancelScheduledNotificationAsync(REMINDER_ID);
 
 /** Shown while the app is open: in the tray like any notification, with the phone's usual sound. */
 export function setForegroundBehaviour() {
@@ -101,14 +94,15 @@ export function setForegroundBehaviour() {
   });
 }
 
-/** True for a tap on our reminder (not a dismiss or another app's notification). */
-export function isReminderTap(r: Notifications.NotificationResponse | null) {
-  if (!r || r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return false;
+/** The data of a tapped notification, or null when it wasn't a tap (for example a dismiss). */
+export function tapData(r: Notifications.NotificationResponse | null): Record<string, unknown> | null {
+  if (!r || r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return null;
   const { content, trigger } = r.notification.request;
   // A local reminder carries it in content.data; an FCM one shown by Android in remoteMessage.data.
   const remote = trigger && 'remoteMessage' in trigger ? trigger.remoteMessage?.data : undefined;
-  return content.data?.kind === REMINDER_KIND || remote?.kind === REMINDER_KIND;
+  return { ...remote, ...content.data };
 }
 
-/** Push transport only: keeps the stored FCM token current when Android replaces it. */
-export const usesPush = () => api === pushApi;
+/** True for a tap on our reminder (not a dismiss or another app's notification). */
+export const isReminderTap = (r: Notifications.NotificationResponse | null) => tapData(r)?.kind === REMINDER_KIND;
+

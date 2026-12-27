@@ -30,6 +30,10 @@ const FAQ = [
     a: 'Yes. Everything is stored in your Firebase account and syncs in real time across devices where you are logged in.',
   },
   {
+    q: 'Why did a reminder not arrive?',
+    a: 'Check that notifications are on for WeDo, in Settings here and in the phone. After "Force stop" in the phone settings nothing arrives until you open WeDo again, and a reminder is missed if the phone is switched off at that moment. On some phones battery saving also stops reminders: in the phone settings, set WeDo to "Unrestricted" or allow it to start by itself.',
+  },
+  {
     q: 'How do I change my photo or password?',
     a: 'Open Profile, then Settings. You can also tap your photo on the Profile screen to change it.',
   },

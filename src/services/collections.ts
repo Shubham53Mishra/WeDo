@@ -26,14 +26,19 @@ export function subscribeCollection<T>(
   uid: string,
   name: SubCollection,
   orderField: string,
-  map: (id: string, data: DocumentData) => T,
-  onData: (items: T[]) => void,
+  /** `pending`: changed on this phone and not confirmed by the server yet. */
+  map: (id: string, data: DocumentData, pending: boolean) => T,
+  /** `fromCache`: not confirmed by the server, so the list may be incomplete. */
+  onData: (items: T[], fromCache: boolean) => void,
   onError: (error: Error) => void,
+  /** Also report when the server confirms the list or a change, even if nothing in it differs. */
+  confirmations = false,
 ) {
   const q = query(userCollection(uid, name), orderBy(orderField, 'desc'));
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => map(d.id, d.data()))),
+    { includeMetadataChanges: confirmations },
+    (snap) => onData(snap.docs.map((d) => map(d.id, d.data(), d.metadata.hasPendingWrites)), snap.metadata.fromCache),
     (err) => onError(err),
   );
 }
@@ -77,13 +82,22 @@ export function subscribeOwn<T>(
   uid: string,
   name: AnyCollection,
   orderField: string,
-  map: (id: string, data: DocumentData) => T,
-  onData: (items: T[]) => void,
+  /** `pending`: changed on this phone and not confirmed by the server yet. */
+  map: (id: string, data: DocumentData, pending: boolean) => T,
+  /** `fromCache`: not confirmed by the server, so the list may be incomplete. */
+  onData: (items: T[], fromCache: boolean) => void,
   onError: (error: Error) => void,
+  /** Also report when the server confirms the list or a change, even if nothing in it differs. */
+  confirmations = false,
 ) {
   return onSnapshot(
     query(ownCollection(uid, name), orderBy(orderField, 'desc')),
-    (snap) => onData(snap.docs.map((d) => map(d.id, d.data({ serverTimestamps: 'estimate' })))),
+    { includeMetadataChanges: confirmations },
+    (snap) =>
+      onData(
+        snap.docs.map((d) => map(d.id, d.data({ serverTimestamps: 'estimate' }), d.metadata.hasPendingWrites)),
+        snap.metadata.fromCache,
+      ),
     (err) => onError(err),
   );
 }

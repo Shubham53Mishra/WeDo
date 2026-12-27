@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
+import { NotificationSettings } from '@/components/NotificationSettings';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Header } from '@/components/ui/Header';
@@ -122,6 +123,8 @@ export default function Settings() {
           }}
         />
       </View>
+
+      <NotificationSettings />
 
       <View style={{ marginBottom: 48 }}>
         <AppText weight="bold" size={22} accessibilityRole="header" style={{ marginBottom: 16 }}>
