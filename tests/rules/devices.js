@@ -121,6 +121,57 @@ const device = (o = {}) => ({
     return 3;
   });
 
+  const notify = (o = {}) => ({ reminders: true, upcoming: false, upcomingMins: 30, overdue: true, ...o });
+
+  await test('V9', 'alerts, notify and syncedAt are optional and checked; syncedAt is only the server time', async () => {
+    const u = await user(); const db = as(u); const other = as(newId('o'));
+    for (const alerts of ['new', 'on', 'off']) await yes(setDoc(at(db, u, newId('d')), device({ alerts })), alerts);
+    for (const alerts of ['yes', '', true, null, 1]) await no(setDoc(at(db, u, newId('d')), device({ alerts })), `refused ${alerts}`);
+    for (const upcomingMins of [10, 30, 60]) await yes(setDoc(at(db, u, newId('d')), device({ notify: notify({ upcomingMins }) })), 'notify');
+    const { overdue, ...short } = notify();
+    for (const n of [null, 'x', {}, short, notify({ upcomingMins: 5 }), notify({ overdue: 'yes' }), notify({ extra: true })]) {
+      await no(setDoc(at(db, u, newId('d')), device({ notify: n })), `refused ${JSON.stringify(n)}`);
+    }
+    const id = newId('d');
+    await yes(setDoc(at(db, u, id), device({ syncedAt: serverTimestamp() })), 'server time');
+    await yes(updateDoc(at(db, u, id), { alerts: 'off', updatedAt: Date.now() }), 'kept on other edits');
+    await yes(updateDoc(at(db, u, id), { syncedAt: serverTimestamp(), updatedAt: Date.now() }), 'moved on');
+    for (const syncedAt of [Date.now(), new Date(), new Date(Date.now() + 86400000), 'now']) {
+      await no(updateDoc(at(db, u, id), { syncedAt, updatedAt: Date.now() }), 'phone clock refused');
+      await no(setDoc(at(db, u, newId('d')), device({ syncedAt })), 'phone clock refused on create');
+    }
+    await no(updateDoc(at(other, u, id), { alerts: 'off', updatedAt: Date.now() }), 'another user');
+    return 30;
+  });
+
+  await test('V10', "The server's own records are closed to every client", async () => {
+    const u = await user(); const db = as(u); const other = as(newId('o'));
+    for (const path of [['taskAlerts', `${u}_d_overdue_t`], ['system', 'taskSweep']]) {
+      await admin((a) => setDoc(doc(a, ...path), { at: 1 }));
+      for (const c of [db, other]) {
+        await no(getDoc(doc(c, ...path)), 'read');
+        await no(setDoc(doc(c, ...path), { at: 2 }), 'write');
+        await no(deleteDoc(doc(c, ...path)), 'delete');
+      }
+    }
+    return 12;
+  });
+
+  await test('V11', 'A task reminder is a time or null, and optional', async () => {
+    const u = await user(); const db = as(u); const other = as(newId('o'));
+    const task = (o = {}) => ({ title: 'T', description: '', priority: 'low', category: 'work', dueAt: Date.now(), hasTime: true,
+      completed: false, completedAt: null, createdAt: Date.now(), ...o });
+    const t = (c, id) => doc(c, 'users', u, 'tasks', id);
+    const id = newId('t');
+    await yes(setDoc(t(db, id), task()), 'without');
+    await yes(updateDoc(t(db, id), { remindAt: Date.now() + 60000 }), 'set');
+    await yes(updateDoc(t(db, id), { remindAt: null }), 'removed');
+    await yes(setDoc(t(db, newId('t')), task({ remindAt: 5 })), 'on create');
+    for (const remindAt of [-1, 'soon', true, new Date(), {}]) await no(updateDoc(t(db, id), { remindAt }), `refused ${remindAt}`);
+    await no(updateDoc(t(other, id), { remindAt: 5 }), 'another user');
+    return 10;
+  });
+
   const bad = summary();
   await env.cleanup();
   process.exit(bad ? 1 : 0);

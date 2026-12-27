@@ -1,0 +1,82 @@
+# Builds an installable APK for testing on a phone. It deploys nothing.
+# Needs these repository secrets: GOOGLE_SERVICES_JSON (the whole google-services.json) and APP_ENV (the whole .env).
+name: Android APK
+
+on:
+  push:
+    branches: [feat/overdue-push]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Add the app's Firebase settings
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          APP_ENV: ${{ secrets.APP_ENV }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ] || [ -z "$APP_ENV" ]; then
+            echo "::error::Add the repository secrets GOOGLE_SERVICES_JSON and APP_ENV first."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          printf '%s' "$APP_ENV" > .env
+
+      - run: npm ci --include=dev
+
+      - name: Test the phone alarms
+        run: |
+          node --import ./tests/app/register.mjs tests/app/alarms.mjs
+          node --import ./tests/app/register.mjs tests/app/alarm-service.mjs
+
+      - name: Create the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew app:assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --console=plain
+
+      - name: Check the APK
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump permissions "$apk" | tee permissions.txt
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifest.txt
+          for p in POST_NOTIFICATIONS RECEIVE_BOOT_COMPLETED USE_EXACT_ALARM SCHEDULE_EXACT_ALARM; do
+            grep -q "android.permission.$p" permissions.txt
+          done
+          grep -q "com.wedo.app.TimeChangeReceiver" manifest.txt
+          grep -q "android.intent.action.TIMEZONE_CHANGED" manifest.txt
+          mkdir -p out && cp "$apk" "out/WeDo-${GITHUB_SHA::7}.apk"
+          sha256sum out/*.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WeDo-apk
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30

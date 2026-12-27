@@ -1,0 +1,22 @@
+{
+  "name": "wedo-push",
+  "private": true,
+  "type": "module",
+  "description": "Sends WeDo's push notifications (daily planner reminder, overdue tasks) through FCM. Runs on Vercel's free Hobby plan.",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "@vercel/schedules": "^0.1.0",
+    "firebase-admin": "^14.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3"
+  }
+}

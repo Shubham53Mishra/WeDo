@@ -113,6 +113,7 @@ const FIELD_NAMES: Record<string, string> = {
   priority: 'priority',
   category: 'category',
   hasTime: 'time',
+  remindAt: 'reminder',
   imageUrl: 'image',
   imagePublicId: 'image',
   worked: 'work done',

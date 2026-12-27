@@ -111,6 +111,12 @@ await test('T1', 'Tasks inside a project: add, edit, progress, complete at 60% a
   const tid = await createProjectTask(uid, pid, { ...taskInput, progress: 0 });
   const t2 = await createProjectTask(uid, pid, { ...taskInput, title: 'Second', progress: 0 });
   await editProjectTask(uid, await ptask(uid, tid), { title: 'Homepage copy v2', priority: 'low', imageUrl: null, imagePublicId: null });
+  // A reminder is saved, moved and removed like any other field, each with its history entry.
+  for (const remindAt of [Date.now() + 60000, Date.now() + 120000, null]) {
+    const { title, description, priority, category, dueAt, hasTime } = await ptask(uid, tid);
+    await editProjectTask(uid, await ptask(uid, tid), { title, description, priority, category, dueAt, hasTime, remindAt, imageUrl: null, imagePublicId: null });
+    if ((await ptask(uid, tid)).remindAt !== remindAt) throw new Error('reminder not saved');
+  }
   await setProjectTaskProgress(uid, await ptask(uid, tid), 40);
   await setProjectTaskProgress(uid, await ptask(uid, tid), 60);
   await setProjectTaskCompleted(uid, await ptask(uid, tid), true);
@@ -124,6 +130,9 @@ await test('T1', 'Tasks inside a project: add, edit, progress, complete at 60% a
   eq(h.map((e) => [e.kind, e.fields, e.from, e.to]), [
     ['added', [], null, null],
     ['edited', ['title', 'priority'], null, null],
+    ['edited', ['remindAt'], null, null],
+    ['edited', ['remindAt'], null, null],
+    ['edited', ['remindAt'], null, null],
     ['progress', ['progress'], 0, 40],
     ['progress', ['progress'], 40, 60],
     ['completed', ['completed', 'completedAt'], null, null],

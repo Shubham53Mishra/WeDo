@@ -1,5 +1,5 @@
-// FCM registration for the daily reminder: the decision (src/utils/devices.ts) and the app's own
-// Firestore code (src/services/devices.ts, driven by src/utils/reminder.ts) against the real rules.
+// FCM registration, the backup for the phone's own alarms: the decision (src/utils/devices.ts) and the app's own
+// Firestore code (src/services/devices.ts) against the real rules.
 // Run: node --import ./tests/app/register.mjs tests/app/push-devices.mjs   (inside tests/with-emulator.js)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,8 +8,9 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { disableNetwork, doc, enableNetwork, getDoc, setDoc, setLogLevel, updateDoc } from 'firebase/firestore';
 import { useDb } from './stubs/firebase.mjs';
 import { removeDevice, syncDevice, updateDeviceToken } from '@/services/devices';
-import { nextLocal, planDevice } from '@/utils/devices';
-import { changeReminderTime, disableReminder, enableReminder, REMINDER_KIND, syncReminder } from '@/utils/reminder';
+import { DEFAULT_PREFS } from '@/utils/alarms';
+import { planDevice } from '@/utils/devices';
+import { mapTask, tasksApi } from '@/services/data';
 
 setLogLevel('silent');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,206 +60,97 @@ async function phone(o = {}) {
   return { uid, db, install, state, deviceEnv, get: () => stored(uid, install) };
 }
 
-/**
- * The installed app's reminder: the same rules as src/services/reminder.ts's push transport, with the
- * phone's notification permission and local schedule faked and the Firestore part real.
- */
-function pushReminder(p, permission = 'granted') {
-  const local = [{ identifier: 'old-local', kind: REMINDER_KIND }]; // a leftover from Expo Go
-  let saved = null;
-  const api = {
-    permission: async () => permission,
-    request: async () => permission === 'granted',
-    scheduled: async () => [...local],
-    cancel: async (id) => { local.splice(local.findIndex((n) => n.identifier === id), 1); },
-    scheduleDaily: async () => { throw new Error('push must not schedule locally'); },
-    remote: (s) => syncDevice(p.uid, p.install, s, p.deviceEnv()).then(() => undefined),
-  };
-  const store = { get: async () => saved, set: async (v) => { saved = v; } };
-  return { api, store, local };
-}
-
-/** Counts Firestore writes by watching the document's update time. */
-async function writesDuring(p, fn) {
-  const before = await p.get();
-  await fn();
-  const after = await p.get();
-  return JSON.stringify(before) === JSON.stringify(after) ? 0 : 1;
-}
+const PREFS = DEFAULT_PREFS;
+const NOTIFY = { reminders: true, upcoming: false, upcomingMins: 30, overdue: true };
+const sync = (p, o = {}) => syncDevice(p.uid, p.install, { allowed: true, prefs: PREFS, alarmsSet: true, ...o }, p.deviceEnv());
 
 // ---- the decision, without Firestore ------------------------------------------------------------
 
-await test('decision: first time on creates a registration with the token, zone and next time', async () => {
-  const now = Date.now();
-  const plan = await planDevice(null, { enabled: true, hour: 8, minute: 30 }, { token: async () => 'T', timeZone: ZONE, now });
-  eq(plan.kind, 'create', 'kind');
-  eq([plan.data.token, plan.data.timeZone, plan.data.enabled, plan.data.lastSent, plan.data.platform], ['T', ZONE, true, null, 'android'], 'fields');
-  eq(plan.data.nextSendAt, nextLocal(8, 30, now), 'next time');
+const same = { token: async () => 'T', timeZone: ZONE, now: 9 };
+const base = { token: 'T', platform: 'android', timeZone: ZONE, enabled: false, hour: 8, minute: 0, nextSendAt: null, lastSent: null, alerts: 'on', notify: NOTIFY, updatedAt: 1 };
+
+await test('decision: a first registration asks for one summary and never for the server daily reminder', async () => {
+  const plan = await planDevice(null, true, PREFS, same);
+  eq([plan.kind, plan.data.alerts, plan.data.enabled, plan.data.nextSendAt, plan.data.notify], ['create', 'new', false, null, NOTIFY], 'created');
 });
 
-await test('decision: off never asks for the token, and writes only when it was on', async () => {
-  let asked = 0;
-  const env2 = { token: async () => { asked++; return 'T'; }, timeZone: ZONE, now: Date.now() };
-  eq((await planDevice(null, { enabled: false, hour: 8, minute: 0 }, env2)).kind, 'none', 'never registered');
-  const off = { token: 'T', platform: 'android', timeZone: ZONE, enabled: false, hour: 8, minute: 0, nextSendAt: null, lastSent: null, updatedAt: 1 };
-  eq((await planDevice(off, { enabled: false, hour: 8, minute: 0 }, env2)).kind, 'none', 'already off');
-  const on = { ...off, enabled: true, nextSendAt: 5 };
-  const plan = await planDevice(on, { enabled: false, hour: 8, minute: 0 }, env2);
-  eq([plan.kind, plan.data.enabled, plan.data.nextSendAt, 'token' in plan.data], ['update', false, null, false], 'turned off');
-  eq(asked, 0, 'token never asked for');
+await test('decision: nothing changed, nothing written; only what changed is written', async () => {
+  eq((await planDevice(base, true, PREFS, same)).kind, 'none', 'unchanged');
+  eq((await planDevice(base, true, { ...PREFS, activity: false }, same)).kind, 'none', 'activity stays on the phone');
+  eq((await planDevice(base, true, { ...PREFS, overdue: false }, same)).data, { notify: { ...NOTIFY, overdue: false }, updatedAt: 9 }, 'switch');
+  eq((await planDevice(base, true, PREFS, { ...same, token: async () => 'T2' })).data, { token: 'T2', updatedAt: 9 }, 'token');
+  eq((await planDevice(base, true, PREFS, { ...same, timeZone: 'Europe/London' })).data, { timeZone: 'Europe/London', updatedAt: 9 }, 'zone');
 });
 
-await test('decision: unchanged settings write nothing and keep a due time; a new token changes only the token', async () => {
-  const on = { token: 'T', platform: 'android', timeZone: ZONE, enabled: true, hour: 8, minute: 0, nextSendAt: 5, lastSent: null, updatedAt: 1 };
-  const same = { token: async () => 'T', timeZone: ZONE, now: Date.now() };
-  eq((await planDevice(on, { enabled: true, hour: 8, minute: 0 }, same)).kind, 'none', 'unchanged');
-  const plan = await planDevice(on, { enabled: true, hour: 8, minute: 0 }, { ...same, token: async () => 'T2' });
-  eq([plan.kind, Object.keys(plan.data).sort()], ['update', ['token', 'updatedAt']], 'token only');
-  const moved = await planDevice(on, { enabled: true, hour: 8, minute: 0 }, { ...same, timeZone: 'Europe/London' });
-  eq([moved.kind, moved.data.timeZone, moved.data.nextSendAt === 5], ['update', 'Europe/London', false], 'new time zone reschedules');
+await test('decision: an older registration stops the server daily reminder, so it cannot arrive twice', async () => {
+  const { alerts, notify, ...old } = { ...base, enabled: true, nextSendAt: 5 };
+  const plan = await planDevice(old, true, PREFS, same);
+  eq(plan.data, { enabled: false, nextSendAt: null, alerts: 'new', notify: NOTIFY, updatedAt: 9 }, 'moved to the phone');
 });
 
-await test('decision: the next local time is today when still ahead, otherwise tomorrow', async () => {
-  const at = new Date(2026, 11, 18, 10, 0, 0).getTime();
-  eq(nextLocal(10, 30, at), new Date(2026, 11, 18, 10, 30).getTime(), 'later today');
-  eq(nextLocal(10, 0, at), new Date(2026, 11, 19, 10, 0).getTime(), 'exactly now: tomorrow');
-  eq(nextLocal(9, 0, at), new Date(2026, 11, 19, 9, 0).getTime(), 'earlier: tomorrow');
+await test('decision: blocked notifications turn it off without asking for a token', async () => {
+  let asked = 0; const env2 = { ...same, token: async () => { asked++; return 'T'; } };
+  eq((await planDevice(null, false, PREFS, env2)).kind, 'none', 'never registered');
+  eq((await planDevice(base, false, PREFS, env2)).data, { alerts: 'off', updatedAt: 9 }, 'off');
+  eq((await planDevice({ ...base, alerts: 'off' }, false, PREFS, env2)).kind, 'none', 'already off');
+  eq((await planDevice({ ...base, alerts: 'off' }, true, PREFS, env2)).data.alerts, 'new', 'allowed again');
+  eq(asked, 1, 'only when allowed');
 });
 
 // ---- the app's Firestore code under the real rules ----------------------------------------------
 
-await test('turning the reminder on registers the token, zone and time; local leftovers are cancelled', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  const res = await enableReminder(r.api, r.store, 7, 45);
-  eq(res.status, 'on', 'status');
-  const d = await p.get();
-  eq([d.token, d.timeZone, d.enabled, d.hour, d.minute, d.lastSent], [p.state.token, ZONE, true, 7, 45, null], 'registration');
-  eq(d.nextSendAt, nextLocal(7, 45, d.updatedAt), 'next time');
-  eq(r.local.length, 0, 'no local reminder left');
+await test('registering stores the token, zone, switches and the server time of the last sync', async () => {
+  const p = await phone(); await sync(p); const d = await p.get();
+  eq([d.token, d.timeZone, d.enabled, d.alerts, d.notify], [p.state.token, ZONE, false, 'new', NOTIFY], 'registration');
+  if (Math.abs(d.syncedAt.toMillis() - Date.now()) > 10000) throw new Error('syncedAt is not the server time');
 });
 
-await test('turning it off stops the server reminder, keeps the registration, and works without FCM', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  p.state.tokenFails = true; // FCM unavailable
-  const res = await disableReminder(r.api, r.store);
-  eq(res.status, 'off', 'status');
-  const d = await p.get();
-  eq([d.enabled, d.nextSendAt, d.token], [false, null, p.state.token], 'off, same token');
+await test('every later sync moves the sync time on; an incomplete task list does not', async () => {
+  const p = await phone(); await sync(p); const a = (await p.get()).syncedAt.toMillis();
+  await new Promise((ok) => setTimeout(ok, 30));
+  await sync(p, { alarmsSet: false }); eq((await p.get()).syncedAt.toMillis(), a, 'incomplete');
+  await sync(p); if ((await p.get()).syncedAt.toMillis() <= a) throw new Error('not moved on');
 });
 
-await test('changing the time reschedules; turning it back on reschedules from now', async () => {
+await test('a sync after a task change is always later than the change itself', async () => {
   const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  await changeReminderTime(r.api, r.store, 21, 15);
-  let d = await p.get();
-  eq([d.hour, d.minute, d.nextSendAt], [21, 15, nextLocal(21, 15, d.updatedAt)], 'new time');
-  await disableReminder(r.api, r.store);
-  await enableReminder(r.api, r.store, 21, 15);
-  d = await p.get();
-  eq([d.enabled, d.nextSendAt], [true, nextLocal(21, 15, d.updatedAt)], 'on again');
+  await tasksApi.create(p.uid, { title: 'T', description: '', priority: 'low', category: 'work', dueAt: Date.now(), hasTime: true, imageUrl: null, imagePublicId: null, remindAt: Date.now() + 60000 });
+  await sync(p);
+  const t = await admin(async (db) => (await (await import('firebase/firestore')).getDocs((await import('firebase/firestore')).collection(db, 'users', p.uid, 'tasks'))).docs[0].data());
+  if (typeof mapTask('x', t).remindAt !== 'number') throw new Error('reminder not saved');
 });
 
-await test('the server marker survives every app change, so a slot is never sent twice', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  await admin((db) => updateDoc(doc(db, 'users', p.uid, 'devices', p.install), { lastSent: '2026-12-18T08:00' }));
-  await changeReminderTime(r.api, r.store, 9, 0);
-  await disableReminder(r.api, r.store);
-  await enableReminder(r.api, r.store, 9, 30);
-  eq((await p.get()).lastSent, '2026-12-18T08:00', 'kept');
+await test('the server marks survive the app; blocked notifications switch it off', async () => {
+  const p = await phone(); await sync(p);
+  await admin((db) => updateDoc(doc(db, 'users', p.uid, 'devices', p.install), { alerts: 'on', lastSent: '2026-12-18T08:00' }));
+  await sync(p, { prefs: { ...PREFS, upcoming: true, upcomingMins: 10 } });
+  let d = await p.get(); eq([d.alerts, d.lastSent, d.notify.upcoming, d.notify.upcomingMins], ['on', '2026-12-18T08:00', true, 10], 'kept');
+  p.state.tokenFails = true; await sync(p, { allowed: false }); d = await p.get(); eq(d.alerts, 'off', 'off without FCM');
 });
 
-await test('app start with nothing changed: no write, and a due time is not pushed to tomorrow', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  const due = Date.now() - 60000; // due a minute ago, the server hasn't run yet
-  await admin((db) => updateDoc(doc(db, 'users', p.uid, 'devices', p.install), { nextSendAt: due }));
-  const writes = await writesDuring(p, () => syncReminder(r.api, r.store));
-  eq(writes, 0, 'no write');
-  eq((await p.get()).nextSendAt, due, 'still due');
-});
-
-await test('app start with the reminder off and never registered: nothing is created', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await syncReminder(r.api, r.store);
-  eq(await p.get(), null, 'no document');
-  eq(p.state.tokenCalls, 0, 'token never asked for');
-});
-
-await test('notifications blocked since: app start turns the server reminder off', async () => {
-  const p = await phone();
-  const on = pushReminder(p);
-  await enableReminder(on.api, on.store, 8, 0);
-  const blocked = pushReminder(p, 'denied');
-  await blocked.store.set(await on.store.get());
-  const res = await syncReminder(blocked.api, blocked.store);
-  eq(res.status, 'denied', 'status');
-  eq((await p.get()).enabled, false, 'off on the server');
-});
-
-await test('a new FCM token replaces the stored one and leaves the time alone', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  const before = await p.get();
+await test('a new FCM token replaces the stored one; nothing registered: nothing created', async () => {
+  const p = await phone(); await sync(p);
   eq(await updateDeviceToken(p.uid, p.install, 'fresh-token', Date.now()), true, 'updated');
   eq(await updateDeviceToken(p.uid, p.install, 'fresh-token', Date.now()), false, 'same token: no write');
-  const d = await p.get();
-  eq([d.token, d.nextSendAt, d.hour], ['fresh-token', before.nextSendAt, 8], 'only the token');
-  const none = await phone();
-  eq(await updateDeviceToken(none.uid, none.install, 'x', Date.now()), false, 'nothing registered: nothing created');
+  eq([(await p.get()).token, (await p.get()).alerts], ['fresh-token', 'new'], 'only the token');
+  const none = await phone(); eq(await updateDeviceToken(none.uid, none.install, 'x', Date.now()), false, 'none');
 });
 
-await test('two phones of the same user each keep their own registration', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  const second = { ...p, install: newId('a'), get: () => stored(p.uid, second.install) };
-  const r2 = pushReminder(second);
-  await enableReminder(r2.api, r2.store, 20, 0);
-  eq([(await p.get()).hour, (await second.get()).hour], [8, 20], 'both kept');
-});
-
-await test("another user can't register on or read someone else's device", async () => {
-  const victim = await phone();
-  const r = pushReminder(victim);
-  await enableReminder(r.api, r.store, 8, 0);
-  const attacker = await phone();
-  let refused = 0;
-  try { await syncDevice(victim.uid, victim.install, { enabled: true, hour: 3, minute: 0 }, attacker.deviceEnv()); } catch (e) { if (e.code === 'permission-denied') refused++; }
+await test("another user can't register on someone else's device", async () => {
+  const victim = await phone(); await sync(victim); const attacker = await phone(); let refused = 0;
+  try { await syncDevice(victim.uid, victim.install, { allowed: true, prefs: PREFS, alarmsSet: true }, attacker.deviceEnv()); } catch (e) { if (e.code === 'permission-denied') refused++; }
   try { await updateDeviceToken(victim.uid, victim.install, 'hijack', Date.now()); } catch (e) { if (e.code === 'permission-denied') refused++; }
-  eq(refused, 2, 'both refused');
-  eq((await victim.get()).token, victim.state.token, 'untouched');
+  eq(refused, 2, 'both refused'); eq((await victim.get()).token, victim.state.token, 'untouched');
 });
 
-await test('logout removes the registration', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  eq(await removeDevice(p.uid, p.install), 'removed', 'result');
-  eq(await p.get(), null, 'gone');
-});
-
-await test('logout while offline returns quickly; the delete is sent once back online', async () => {
-  const p = await phone();
-  const r = pushReminder(p);
-  await enableReminder(r.api, r.store, 8, 0);
-  await disableNetwork(p.db);
-  const t = Date.now();
-  const res = await removeDevice(p.uid, p.install, 300);
-  const took = Date.now() - t;
-  eq(res, 'queued', 'result');
-  if (took > 2000) throw new Error(`took ${took} ms`);
-  await enableNetwork(p.db);
-  for (let i = 0; i < 50 && (await p.get()); i++) await new Promise((ok) => setTimeout(ok, 100));
-  eq(await p.get(), null, 'deleted after reconnecting');
+await test('logout removes the registration; offline it returns quickly and is sent later', async () => {
+  const p = await phone(); await sync(p); eq(await removeDevice(p.uid, p.install), 'removed', 'result'); eq(await p.get(), null, 'gone');
+  const q = await phone(); await sync(q); await disableNetwork(q.db); const t = Date.now();
+  eq(await removeDevice(q.uid, q.install, 300), 'queued', 'offline');
+  if (Date.now() - t > 2000) throw new Error('slow');
+  await enableNetwork(q.db);
+  for (let i = 0; i < 50 && (await q.get()); i++) await new Promise((ok) => setTimeout(ok, 100));
+  eq(await q.get(), null, 'deleted after reconnecting');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

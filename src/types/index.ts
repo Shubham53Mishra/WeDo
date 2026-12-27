@@ -15,6 +15,8 @@ export interface Task {
   hasTime: boolean;
   completed: boolean;
   completedAt: number | null;
+  /** The exact moment the user asked to be reminded, in epoch ms, or null. */
+  remindAt: number | null;
   /** Optional Cloudinary image attachment. */
   imageUrl: string | null;
   imagePublicId: string | null;
